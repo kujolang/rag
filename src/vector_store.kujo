@@ -150,14 +150,6 @@ func chunk_lexical_record(chunk) {
 	}
 }
 
-func shell_quote(value) {
-	if type(value) != "string" {
-		return "''"
-	}
-	escaped := regex_replace(value, "'", "'\"'\"'")
-	return "'" + escaped + "'"
-}
-
 func is_safe_command_token(value) {
 	if type(value) != "string" {
 		return false
@@ -238,97 +230,66 @@ func resolve_openssl_binary(cfg) {
 	}
 }
 
-func tmp_file_path(prefix, suffix, seed) {
-	id := substring(sha256(prefix + ":" + suffix + ":" + seed + ":" + to_string(current_timestamp())), 0, 16)
-	return "/tmp/kujo_rag_" + prefix + "_" + id + suffix
+func run_openssl(binary, key, input, decrypt) {
+	// OpenSSL's previous file: password source consumed its first line.
+	password := split(key, "\n")[0]
+	args := [binary, "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-a", "-A", "-pass", "env:KUJO_RAG_CIPHER_PASSWORD"]
+	if decrypt {
+		args = push(args, "-d")
+	}
+	result := null
+	try {
+		result = spawn_process(args, {
+			"timeout_ms": 30000,
+			"max_output_bytes": 8388608,
+			"env_allow": ["PATH", "SystemRoot", "WINDIR", "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"],
+			"env": {"KUJO_RAG_CIPHER_PASSWORD": password},
+			"stdin": input
+		})
+	} except _ {
+		return {"ok": false, "details": {}}
+	}
+	if type(result) != "struct" {
+		return {"ok": false, "details": {}}
+	}
+	if result.success == false || result.cancelled || result.stdout_truncated || result.stdout == "" {
+		return {"ok": false, "details": {
+			"exit_code": result.exitcode,
+			"timed_out": result.timed_out,
+			"output_truncated": result.stdout_truncated
+		}}
+	}
+	return {"ok": true, "stdout": result.stdout}
 }
 
-func remove_file_if_exists(path_value) {
-	if file_exists(path_value) {
-		delete_file(path_value)
-	}
-}
-
-func command_success(result) {
-	if type(result) == "struct" {
-		return result.success
-	}
-	if type(result) == "dict" {
-		return dict_get_or(result, "success", false)
-	}
-	return false
-}
-
-func command_stderr(result) {
-	if type(result) == "struct" {
-		return to_string(result.stderr)
-	}
-	if type(result) == "dict" {
-		return to_string(dict_get_or(result, "stderr", ""))
-	}
-	return ""
-}
-
-func run_encrypt_payload(plain_text, seed_path, cfg) {
+func run_encrypt_payload(plain_text, cfg) {
 	key_result := resolve_encryption_key(cfg)
 	if dict_get_or(key_result, "ok", false) == false {
 		return key_result
 	}
-
 	binary_result := resolve_openssl_binary(cfg)
 	if dict_get_or(binary_result, "ok", false) == false {
 		return binary_result
 	}
-
-	if path_exists("./results") == false {
-		create_dir("./results")
+	key := dict_get_or(key_result, "key", "")
+	result := run_openssl(binary_result["binary"], key, plain_text, false)
+	ciphertext := trim(dict_get_or(result, "stdout", ""))
+	if dict_get_or(result, "ok", false) == false || ciphertext == "" {
+		return {"ok": false, "error": {
+			"code": "encrypted_index_encrypt_failed",
+			"message": "Failed to encrypt index payload",
+			"details": dict_get_or(result, "details", {})
+		}}
 	}
-
-	plain_path := tmp_file_path("enc_plain", ".json", seed_path)
-	key_path := tmp_file_path("enc_key", ".txt", seed_path)
-	cipher_path := tmp_file_path("enc_cipher", ".txt", seed_path)
-
-	write_file(plain_path, plain_text)
-	write_file(key_path, dict_get_or(key_result, "key", ""))
-	_ = execute_status("chmod 600 " + shell_quote(plain_path) + " " + shell_quote(key_path), {"timeout_ms": 5000})
-
-	binary := dict_get_or(binary_result, "binary", "openssl")
-	cmd := binary + " enc -aes-256-cbc -pbkdf2 -salt -a -A -pass file:" + shell_quote(key_path) + " -in " + shell_quote(plain_path) + " -out " + shell_quote(cipher_path)
-	result := execute_status(cmd, {"timeout_ms": 30000})
-	ok := command_success(result)
-	stderr := command_stderr(result)
-
-	ciphertext := ""
-	if ok && file_exists(cipher_path) {
-		ciphertext = trim(read_file(cipher_path))
-	}
-
-	remove_file_if_exists(plain_path)
-	remove_file_if_exists(key_path)
-	remove_file_if_exists(cipher_path)
-
-	if ok == false || ciphertext == "" {
-		return {
-			"ok": false,
-			"error": {
-				"code": "encrypted_index_encrypt_failed",
-				"message": "Failed to encrypt index payload",
-				"details": {
-					"stderr": stderr
-				}
-			}
-		}
-	}
-
 	return {
 		"ok": true,
 		"ciphertext": ciphertext,
-		"integrity": hmac_sha256(dict_get_or(key_result, "key", ""), ciphertext),
+		"integrity": hmac_sha256(key, ciphertext),
 		"key_source": dict_get_or(key_result, "source", "unknown")
 	}
 }
 
-func run_decrypt_payload(ciphertext, integrity, seed_path, cfg) {
+func run_decrypt_payload(ciphertext, integrity, cfg) {
 	key_result := resolve_encryption_key(cfg)
 	if dict_get_or(key_result, "ok", false) == false {
 		return key_result
@@ -360,50 +321,15 @@ func run_decrypt_payload(ciphertext, integrity, seed_path, cfg) {
 		}
 	}
 
-	if path_exists("./results") == false {
-		create_dir("./results")
+	result := run_openssl(binary_result["binary"], key_result["key"], ciphertext, true)
+	if dict_get_or(result, "ok", false) == false {
+		return {"ok": false, "error": {
+			"code": "encrypted_index_decrypt_failed",
+			"message": "Failed to decrypt index payload",
+			"details": dict_get_or(result, "details", {})
+		}}
 	}
-
-	in_path := tmp_file_path("dec_cipher", ".txt", seed_path)
-	key_path := tmp_file_path("dec_key", ".txt", seed_path)
-	out_path := tmp_file_path("dec_plain", ".json", seed_path)
-
-	write_file(in_path, ciphertext)
-	write_file(key_path, dict_get_or(key_result, "key", ""))
-	_ = execute_status("chmod 600 " + shell_quote(in_path) + " " + shell_quote(key_path), {"timeout_ms": 5000})
-
-	binary := dict_get_or(binary_result, "binary", "openssl")
-	cmd := binary + " enc -d -aes-256-cbc -pbkdf2 -salt -a -A -pass file:" + shell_quote(key_path) + " -in " + shell_quote(in_path) + " -out " + shell_quote(out_path)
-	result := execute_status(cmd, {"timeout_ms": 30000})
-	ok := command_success(result)
-	stderr := command_stderr(result)
-
-	plain_text := ""
-	if ok && file_exists(out_path) {
-		plain_text = read_file(out_path)
-	}
-
-	remove_file_if_exists(in_path)
-	remove_file_if_exists(key_path)
-	remove_file_if_exists(out_path)
-
-	if ok == false || plain_text == "" {
-		return {
-			"ok": false,
-			"error": {
-				"code": "encrypted_index_decrypt_failed",
-				"message": "Failed to decrypt index payload",
-				"details": {
-					"stderr": stderr
-				}
-			}
-		}
-	}
-
-	return {
-		"ok": true,
-		"plain_text": plain_text
-	}
+	return {"ok": true, "plain_text": result["stdout"]}
 }
 
 func encrypted_index_envelope(payload) {
@@ -425,7 +351,7 @@ export protect_json_at_rest := func(value, seed_path, cfg) {
 		}
 	}
 
-	encrypted := run_encrypt_payload(to_json(value), seed_path, cfg)
+	encrypted := run_encrypt_payload(to_json(value), cfg)
 	if dict_get_or(encrypted, "ok", false) == false {
 		return encrypted
 	}
@@ -471,7 +397,7 @@ export unprotect_json_at_rest := func(value, seed_path, cfg) {
 			}
 		}
 	}
-	decrypted := run_decrypt_payload(ciphertext, dict_get_or(value, "integrity", ""), seed_path, cfg)
+	decrypted := run_decrypt_payload(ciphertext, dict_get_or(value, "integrity", ""), cfg)
 	if dict_get_or(decrypted, "ok", false) == false {
 		return decrypted
 	}
@@ -514,7 +440,7 @@ func fallback_with_load_error(error_payload) {
 	return fallback
 }
 
-func decrypt_envelope_index(envelope, path, cfg) {
+func decrypt_envelope_index(envelope, cfg) {
 	ciphertext := str_or(dict_get_or(envelope, "ciphertext", ""), "")
 	if trim(ciphertext) == "" {
 		return {
@@ -527,7 +453,7 @@ func decrypt_envelope_index(envelope, path, cfg) {
 		}
 	}
 
-	decrypted := run_decrypt_payload(ciphertext, dict_get_or(envelope, "integrity", ""), path, cfg)
+	decrypted := run_decrypt_payload(ciphertext, dict_get_or(envelope, "integrity", ""), cfg)
 	if dict_get_or(decrypted, "ok", false) == false {
 		return decrypted
 	}
@@ -579,7 +505,7 @@ export load_index_with_config := func(path, cfg) {
 	}
 
 	if is_encrypted_envelope(index) {
-		decrypted := decrypt_envelope_index(index, path, cfg)
+		decrypted := decrypt_envelope_index(index, cfg)
 		if dict_get_or(decrypted, "ok", false) == false {
 			return fallback_with_load_error(dict_get_or(decrypted, "error", {
 				"code": "encrypted_index_decrypt_failed",
@@ -638,7 +564,7 @@ export persist_index_with_config := func(path, index, cfg) {
 		encrypted := null
 		encryption_err := null
 		try {
-			encrypted = run_encrypt_payload(to_json(index), path, cfg)
+			encrypted = run_encrypt_payload(to_json(index), cfg)
 		} except e {
 			encryption_err = e
 		}
