@@ -345,26 +345,28 @@ export embed_texts := func(texts, cfg) {
 	}
 	cache_enabled := embedding_cache_enabled(cfg)
 	cache_state := default_embedding_cache_state()
+	pending_texts := texts
+	slots := []
+	cache_hits := 0
 	if cache_enabled {
 		cache_state = load_embedding_cache_state()
 		stats := dict_get_or(cache_state, "stats", {})
 		dims := dict_get_or(cfg, "embedding_dims", 256)
-		cached_vectors := []
-		all_hit := true
-		i := 0
-		while i < len(texts) {
-			text_value := to_string(texts[i])
+		pending_texts = []
+		for text_value in texts {
 			cache_key := embedding_cache_key(cache_scope, dims, text_value)
 			cached := embedding_cache_lookup(cache_state, cache_key)
-			if dict_get_or(cached, "ok", false) {
-				cached_vectors = push(cached_vectors, dict_get_or(cached, "vector", []))
+			vector := dict_get_or(cached, "vector", [])
+			if dict_get_or(cached, "ok", false) && type(vector) == "array" && len(vector) > 0 {
+				slots = push(slots, vector)
+				cache_hits = cache_hits + 1
 			} else {
-				all_hit = false
+				slots = push(slots, null)
+				pending_texts = push(pending_texts, text_value)
 			}
-			i = i + 1
 		}
 
-		if all_hit {
+		if len(pending_texts) == 0 {
 			stats["hits"] := dict_get_or(stats, "hits", 0) + len(texts)
 			cache_state["stats"] := stats
 			save_embedding_cache_state(cache_state)
@@ -374,7 +376,7 @@ export embed_texts := func(texts, cfg) {
 			}
 			cached_result := {
 				"provider": cached_provider,
-				"vectors": cached_vectors,
+				"vectors": slots,
 				"meta": {
 					"dims": dims,
 					"cache": "hit"
@@ -399,15 +401,15 @@ export embed_texts := func(texts, cfg) {
 
 	embeddings := null
 	if dict_get_or(provider_info, "known", false) == false {
-		embeddings = hash_fallback_with_error(texts, cfg, embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
+		embeddings = hash_fallback_with_error(pending_texts, cfg, embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
 			"requested_provider": requested_provider,
 			"supported_providers": keys(registry),
 			"fallback_provider": "hash"
 		}))
 	} else if resolved_provider == "ai" {
-		embeddings = ai_embed_many_or_fallback(texts, cfg)
+		embeddings = ai_embed_many_or_fallback(pending_texts, cfg)
 	} else {
-		embeddings = hash_embed_many(texts, cfg)
+		embeddings = hash_embed_many(pending_texts, cfg)
 	}
 
 	if cache_enabled {
@@ -418,13 +420,35 @@ export embed_texts := func(texts, cfg) {
 		if dict_get_or(embeddings, "provider", resolved_provider) == "ai_embedding" {
 			stored_scope = cache_scope
 		}
+		if cache_hits > 0 && stored_scope != cache_scope {
+			// A failed AI miss falls back for the whole request so a result
+			// never mixes unrelated vector spaces.
+			vectors = dict_get_or(hash_embed_many(texts, cfg), "vectors", [])
+			embeddings["vectors"] := vectors
+			pending_texts = texts
+			cache_hits = 0
+		} else if cache_hits > 0 {
+			next := 0
+			combined := []
+			for slot in slots {
+				if type(slot) == "null" {
+					combined = push(combined, vectors[next])
+					next = next + 1
+				} else {
+					combined = push(combined, slot)
+				}
+			}
+			embeddings["vectors"] := combined
+		}
+
 		i := 0
-		while i < len(texts) && i < len(vectors) {
-			cache_key := embedding_cache_key(stored_scope, dims, to_string(texts[i]))
+		while i < len(pending_texts) && i < len(vectors) {
+			cache_key := embedding_cache_key(stored_scope, dims, pending_texts[i])
 			cache_state = embedding_cache_store(cache_state, cache_key, vectors[i], cfg)
 			i = i + 1
 		}
-		stats["misses"] := dict_get_or(stats, "misses", 0) + len(texts)
+		stats["hits"] := dict_get_or(stats, "hits", 0) + cache_hits
+		stats["misses"] := dict_get_or(stats, "misses", 0) + len(pending_texts)
 		cache_state["stats"] := stats
 		save_embedding_cache_state(cache_state)
 	}
