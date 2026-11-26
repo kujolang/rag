@@ -41,8 +41,12 @@ func supports_run_subcommand(help_text) {
 }
 
 func validate_kujo_binary(bin_path) {
-	cmd := normalize_text(bin_path) + " --help"
-	res := execute_status(cmd, {"timeout_ms": 15000})
+	res := null
+	try {
+		res = spawn_process([normalize_text(bin_path), "--help"], {"timeout_ms": 15000})
+	} except _ {
+		res = null
+	}
 	if type(res) != "struct" {
 		return {
 			"ok": false,
@@ -288,14 +292,18 @@ if type(fatal_error) == "null" {
 	test_index := 0
 	while test_index < len(tests) {
 		test_file := tests[test_index]
-		cmd := kujo_bin + " run " + test_file + " --interpreter"
-		res := execute_status(cmd, {"timeout_ms": 120000})
+		res := null
+		try {
+			res = spawn_process([kujo_bin, "run", test_file, "--interpreter"], {"timeout_ms": 120000})
+		} except _ {
+			res = null
+		}
 		ok := false
 		exit_code := -1
 		stdout := ""
 		stderr := ""
 		if type(res) == "struct" {
-			ok := res.success
+			ok = res.success && res.stdout_truncated == false && res.stderr_truncated == false
 			exit_code := res.exitcode
 			stdout := res.stdout
 			stderr := res.stderr

@@ -21,16 +21,19 @@ func quoted_args(args_list) {
 	return join(parts, " ")
 }
 
-func run_command(command_text) {
-	res := execute_status(command_text, {
-		"timeout_ms": 180000
-	})
+func run_command(command_args) {
+	res := null
+	try {
+		res = spawn_process(command_args, {"timeout_ms": 180000})
+	} except _ {
+		res = null
+	}
 	ok := false
 	exit_code := -1
 	stdout := ""
 	stderr := ""
 	if type(res) == "struct" {
-		ok = res.success
+		ok = res.success && res.stdout_truncated == false
 		exit_code = res.exitcode
 		stdout = res.stdout
 		stderr = res.stderr
@@ -40,8 +43,19 @@ func run_command(command_text) {
 		"exit_code": exit_code,
 		"stdout": stdout,
 		"stderr": stderr,
-		"command": command_text
+		"command": quoted_args(command_args)
 	}
+}
+
+func main_args(passed, interpreter) {
+	result := [kujo_bin, "run", "main.kujo"]
+	if interpreter {
+		result = push(result, "--interpreter")
+	}
+	for arg in passed {
+		result = push(result, arg)
+	}
+	return result
 }
 
 passed := args()
@@ -53,9 +67,7 @@ if len(passed) == 0 {
 	})
 }
 
-arg_str := quoted_args(passed)
-native_cmd := kujo_bin + " run main.kujo " + arg_str
-native_result := run_command(native_cmd)
+native_result := run_command(main_args(passed, false))
 
 if dict_get_or(native_result, "ok", false) == true {
 	print(to_json({
@@ -66,8 +78,7 @@ if dict_get_or(native_result, "ok", false) == true {
 	exit(0)
 }
 
-interp_cmd := kujo_bin + " run main.kujo --interpreter " + arg_str
-interp_result := run_command(interp_cmd)
+interp_result := run_command(main_args(passed, true))
 
 print(to_json({
 	"ok": dict_get_or(interp_result, "ok", false),
