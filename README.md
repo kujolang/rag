@@ -171,7 +171,7 @@ At-rest encryption for persisted indexes:
 - enable with `KUJO_RAG_AT_REST_ENCRYPTION_ENABLED=true`
 - provide key material with `KUJO_RAG_AT_REST_ENCRYPTION_KEY` or `KUJO_RAG_AT_REST_ENCRYPTION_KEY_FILE`
 - OpenSSL binary path can be overridden with `KUJO_RAG_AT_REST_ENCRYPTION_OPENSSL_BIN`
-- encrypted index, privacy-export, deletion-evidence, and API runtime-state payloads are stored as envelope JSON; plaintext content is not written to those artifacts
+- encrypted index, privacy-export, deletion-evidence, and API runtime-state payloads are stored as envelope JSON. OpenSSL reads the payload on stdin, and optional embedding results bypass the disk cache when encryption is enabled
 
 TLS and reverse-proxy hardening:
 
@@ -264,7 +264,7 @@ Queue-backed async ingest workers:
 Query and embedding cache layers:
 
 - query-response cache controls are configurable via `KUJO_RAG_API_QUERY_CACHE_ENABLED`, `KUJO_RAG_API_QUERY_CACHE_TTL_SEC`, and `KUJO_RAG_API_QUERY_CACHE_MAX_ENTRIES`
-- embedding cache controls are configurable via `KUJO_RAG_EMBEDDING_CACHE_ENABLED` and `KUJO_RAG_EMBEDDING_CACHE_MAX_ENTRIES`
+- embedding cache controls are configurable via `KUJO_RAG_EMBEDDING_CACHE_ENABLED` and `KUJO_RAG_EMBEDDING_CACHE_MAX_ENTRIES`. AI results are scoped to the configured endpoint, model and credential and kept out of the disk cache when encryption is active
 - successful ingest updates invalidate namespace query-cache entries and clear embedding cache state
 - query responses include `data.cache.hit` to indicate cache-hit vs cache-miss execution
 
@@ -821,7 +821,7 @@ KUJO_BIN=/absolute/path/to/kujo kujo run scripts/run_connector_ingest.kujo
 - API metrics are exported via `GET /metrics` for ingest/query counters and latency buckets
 - Query stage timings are exported via `query_stage_timings_ms` in `GET /metrics` (`tokenize`, `embed`, `retrieve`, `rerank`, `synthesize`)
 - Tenant quota policy and rejection counters are exported via `tenant_quota` in `GET /metrics`, with per-namespace rejection detail in `tenant_views.*.quota_rejections`
-- Guardrail rejections return explicit `413` error codes (`query_filter_complexity_exceeded`, `query_session_context_too_large`, `query_complexity_exceeded`, `ingest_guardrail_files_exceeded`, `ingest_guardrail_bytes_exceeded`) to fail worst-case inputs safely before expensive processing
+- Guardrail rejections return explicit `413` error codes (`query_filter_complexity_exceeded`, `query_session_context_too_large`, `query_complexity_exceeded`, `ingest_guardrail_files_exceeded`, `ingest_guardrail_bytes_exceeded`) to reject oversized requests. File discovery stops once it observes a file above the ingest count limit, so the reported count is a lower bound
 - Query pipeline traces include per-stage spans (`query.stage.*`) when OTEL tracing is enabled
 - release evaluation inputs are configurable (`KUJO_RAG_RELEASE_EVAL_GOLDEN_PATH`, `KUJO_RAG_RELEASE_EVAL_THRESHOLDS_PATH`, `KUJO_RAG_RELEASE_EVAL_CORPUS_PATH`, `KUJO_RAG_RELEASE_EVAL_INDEX_PATH`)
 - release evaluation provider/runtime selection is configurable (`KUJO_RAG_RELEASE_EVAL_EMBEDDING_PROVIDER`)
