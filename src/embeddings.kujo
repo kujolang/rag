@@ -1,4 +1,4 @@
-from src.common import dict_get_or, tokenize, magnitude, read_json_file_or, write_json_file
+from src.common import dict_get_or, tokenize, magnitude, read_json_file_or
 
 func embedding_provider_registry() {
 	return {
@@ -9,7 +9,7 @@ func embedding_provider_registry() {
 }
 
 func embedding_cache_enabled(cfg) {
-	return dict_get_or(cfg, "embedding_cache_enabled", true)
+	return dict_get_or(cfg, "embedding_cache_enabled", true) && dict_get_or(cfg, "at_rest_encryption_enabled", false) == false
 }
 
 func embedding_cache_max_entries(cfg) {
@@ -71,17 +71,30 @@ func load_embedding_cache_state() {
 func save_embedding_cache_state(state) {
 	path_value := embedding_cache_state_path()
 	dir := dirname(path_value)
-	if dir != "" && dir != "." {
+	written := false
+	try {
 		if path_exists(dir) == false {
 			create_dir(dir)
 		}
+		written = write_file_atomic(path_value, to_json(normalize_embedding_cache_state(state)), true)
+	} except _ {
+		// Cache persistence is optional. Retrieval still has the computed vectors.
+		return false
 	}
-	write_json_file(path_value, normalize_embedding_cache_state(state))
-	return true
+	return written
 }
 
-func embedding_cache_key(provider, dims, text) {
-	return to_lower(trim(to_string(provider))) + "::" + to_string(dims) + "::" + sha256(to_string(text))
+func ai_cache_scope(cfg) {
+	payload := {
+		"endpoint": dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", "")),
+		"model": dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", "")),
+		"auth": dict_get_or(cfg, "openai_api_key", env_or("OPENAI_API_KEY", ""))
+	}
+	return "ai-v2::" + sha256(to_json(payload))
+}
+
+func embedding_cache_key(scope, dims, text) {
+	return scope + "::" + to_string(dims) + "::" + sha256(to_string(text))
 }
 
 func embedding_cache_lookup(state, key) {
@@ -153,8 +166,7 @@ export get_embedding_provider_registry := func() {
 }
 
 export clear_embedding_cache := func() {
-	save_embedding_cache_state(default_embedding_cache_state())
-	return true
+	return save_embedding_cache_state(default_embedding_cache_state())
 }
 
 export embedding_cache_metrics := func() {
@@ -345,10 +357,14 @@ export embed_texts := func(texts, cfg) {
 	requested_provider := dict_get_or(provider_info, "requested", "hash")
 	resolved_provider := dict_get_or(provider_info, "resolved", "hash")
 	registry := embedding_provider_registry()
-	cache_hits := 0
-
-	if embedding_cache_enabled(cfg) {
-		cache_state := load_embedding_cache_state()
+	cache_scope := "hash"
+	if resolved_provider == "ai" {
+		cache_scope = ai_cache_scope(cfg)
+	}
+	cache_enabled := embedding_cache_enabled(cfg)
+	cache_state := default_embedding_cache_state()
+	if cache_enabled {
+		cache_state = load_embedding_cache_state()
 		stats := dict_get_or(cache_state, "stats", {})
 		dims := dict_get_or(cfg, "embedding_dims", 256)
 		cached_vectors := []
@@ -356,11 +372,10 @@ export embed_texts := func(texts, cfg) {
 		i := 0
 		while i < len(texts) {
 			text_value := to_string(texts[i])
-			cache_key := embedding_cache_key(resolved_provider, dims, text_value)
+			cache_key := embedding_cache_key(cache_scope, dims, text_value)
 			cached := embedding_cache_lookup(cache_state, cache_key)
 			if dict_get_or(cached, "ok", false) {
 				cached_vectors = push(cached_vectors, dict_get_or(cached, "vector", []))
-				cache_hits = cache_hits + 1
 			} else {
 				all_hit = false
 			}
@@ -368,16 +383,26 @@ export embed_texts := func(texts, cfg) {
 		}
 
 		if all_hit {
-			stats["hits"] := dict_get_or(stats, "hits", 0) + cache_hits
+			stats["hits"] := dict_get_or(stats, "hits", 0) + len(texts)
 			cache_state["stats"] := stats
 			save_embedding_cache_state(cache_state)
+			cached_provider := resolved_provider
+			if resolved_provider == "ai" {
+				cached_provider = "ai_embedding"
+			}
 			cached_result := {
-				"provider": resolved_provider,
+				"provider": cached_provider,
 				"vectors": cached_vectors,
 				"meta": {
 					"dims": dims,
 					"cache": "hit"
 				}
+			}
+			if cached_provider == "ai_embedding" {
+				meta := cached_result["meta"]
+				meta["endpoint"] := dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", ""))
+				meta["model"] := dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", ""))
+				cached_result["meta"] := meta
 			}
 			if dict_get_or(provider_info, "known", false) == false {
 				cached_result["error"] := embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
@@ -403,20 +428,21 @@ export embed_texts := func(texts, cfg) {
 		embeddings = hash_embed_many(texts, cfg)
 	}
 
-	if embedding_cache_enabled(cfg) {
-		cache_state := load_embedding_cache_state()
+	if cache_enabled {
 		stats := dict_get_or(cache_state, "stats", {})
 		dims := dict_get_or(cfg, "embedding_dims", 256)
 		vectors := dict_get_or(embeddings, "vectors", [])
-		provider_used := dict_get_or(embeddings, "provider", resolved_provider)
+		stored_scope := "hash"
+		if dict_get_or(embeddings, "provider", resolved_provider) == "ai_embedding" {
+			stored_scope = cache_scope
+		}
 		i := 0
 		while i < len(texts) && i < len(vectors) {
-			cache_key := embedding_cache_key(provider_used, dims, to_string(texts[i]))
+			cache_key := embedding_cache_key(stored_scope, dims, to_string(texts[i]))
 			cache_state = embedding_cache_store(cache_state, cache_key, vectors[i], cfg)
 			i = i + 1
 		}
-		stats["hits"] := dict_get_or(stats, "hits", 0) + cache_hits
-		stats["misses"] := dict_get_or(stats, "misses", 0) + (len(texts) - cache_hits)
+		stats["misses"] := dict_get_or(stats, "misses", 0) + len(texts)
 		cache_state["stats"] := stats
 		save_embedding_cache_state(cache_state)
 	}

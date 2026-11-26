@@ -186,4 +186,13 @@ assert_equal(dict_get_or(embed_stats_after_clear, "size", -1), 0)
 assert_equal(dict_get_or(embed_stats_after_clear, "hits", -1), 0)
 assert_equal(dict_get_or(embed_stats_after_clear, "misses", -1), 0)
 
+// A protected corpus must not leave a new plaintext derivative cache.
+encrypted_cfg := embed_cfg
+encrypted_cfg["at_rest_encryption_enabled"] := true
+cache_path := "./results/embedding_cache_state.json"
+before_encrypted_embed := sha256(read_file(cache_path))
+encrypted_embed := embed_texts(["synthetic protected context"], encrypted_cfg)
+assert_true(to_bool(len(dict_get_or(encrypted_embed, "vectors", [])) == 1))
+assert_equal(sha256(read_file(cache_path)), before_encrypted_embed)
+
 print("test_query_embedding_cache: ok")
