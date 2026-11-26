@@ -24,6 +24,21 @@ export num_or := func(value, default_value) {
 	return default_value
 }
 
+export successful_ai_payload := func(result) {
+	if type(result) == "dict" && dict_get_or(result, "ok", true) == true {
+		return result
+	}
+	match result {
+		case Ok(value): {
+			if type(value) == "dict" {
+				return value
+			}
+		}
+		case _: {}
+	}
+	return {}
+}
+
 # Resolve the caller's lexical path beneath a stable filesystem root. File
 # paths must not be canonicalized here: canonicalizing after authorization
 # would let a concurrently swapped symlink choose a different trusted path.

@@ -1,4 +1,4 @@
-from src.common import tokenize, term_frequency, cosine_similarity, dict_get_or, rank_desc, sort_strings_asc
+from src.common import tokenize, term_frequency, cosine_similarity, dict_get_or, rank_desc, sort_strings_asc, successful_ai_payload
 from src.chunking import chunk_document, chunk_documents
 from src.parsers import parse_file, get_parser_registry
 from src.embeddings import embed_texts, get_embedding_provider_registry
@@ -50,6 +50,10 @@ assert_true(to_bool(sorted_values[0] == "alpha"))
 assert_true(to_bool(sorted_values[1] == "alpha"))
 assert_true(to_bool(sorted_values[2] == "bravo"))
 assert_true(to_bool(sorted_values[3] == "charlie"))
+
+assert_true(dict_get_or(successful_ai_payload(Ok({"message": "grounded"})), "message", "") == "grounded")
+assert_true(len(keys(successful_ai_payload(Err("unavailable")))) == 0)
+assert_true(len(keys(successful_ai_payload({"ok": false, "vector": [0.1]}))) == 0)
 
 # Retrieval filter tests (RAG-001)
 filter_index := {

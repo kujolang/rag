@@ -1,4 +1,4 @@
-from src.common import dict_get_or, tokenize, magnitude, read_json_file_or
+from src.common import dict_get_or, tokenize, magnitude, read_json_file_or, successful_ai_payload
 
 func embedding_provider_registry() {
 	return {
@@ -306,32 +306,14 @@ func ai_embed_many_or_fallback(texts, cfg) {
 			call_error := e
 		}
 
-		ok := false
-		emb := []
-		if type(call_error) == "null" && type(result) == "dict" {
-			if has_key(result, "embedding") == 1 {
-				emb := result["embedding"]
-				ok := true
-			}
-			if has_key(result, "ok") == 1 {
-				if result["ok"] == true && has_key(result, "embedding") == 1 {
-					emb := result["embedding"]
-					ok := true
-				}
-			}
+		payload := successful_ai_payload(result)
+		emb := dict_get_or(payload, "vector", dict_get_or(payload, "embedding", []))
+		if type(call_error) != "null" || type(emb) != "array" || len(emb) == 0 {
+			failed = true
+			failure_reason = "AI embedding response did not return a usable vector"
+			break
 		}
-
-		if type(call_error) != "null" || ok == false {
-			failed := true
-			if type(call_error) != "null" {
-				failure_reason = to_string(call_error)
-			} else {
-				failure_reason = "AI embedding response did not include embedding vector"
-			}
-		}
-		if ok {
-			vectors := push(vectors, normalize(emb))
-		}
+		vectors = push(vectors, normalize(emb))
 	}
 
 	if failed || len(vectors) != len(texts) {
