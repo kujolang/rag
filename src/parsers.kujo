@@ -789,6 +789,15 @@ func parse_file_beneath_impl(path, cfg, trusted_root, relative_path) {
 		return build_parser_fallback_document(path, "text", meta_raw, "sandbox_fallback", "parser_input_too_large", message)
 	}
 
+	// An ingest owns only the bytes counted against its request budget.
+	reserved_bytes := dict_get_or(cfg, "ingest_reserved_file_bytes", sandbox_max_bytes)
+	if reserved_bytes >= 0 && reserved_bytes < sandbox_max_bytes {
+		sandbox_max_bytes = reserved_bytes
+		if sandbox_max_bytes < 1 {
+			sandbox_max_bytes = 1
+		}
+	}
+
 	if parser_key == "pdf" {
 		extractor := dict_get_or(cfg, "pdf_extractor_command", "pdftotext")
 		if is_safe_pdf_extractor(extractor) == false {

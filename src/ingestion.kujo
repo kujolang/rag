@@ -56,7 +56,7 @@ path_traverses_symlink := func(root_path, path_value) {
 	return false
 }
 
-export discover_files := func(root_path, cfg, recursive) {
+func discover_files_up_to(root_path, cfg, recursive, limit) {
 	if path_traverses_symlink(root_path, root_path) {
 		return []
 	}
@@ -78,7 +78,6 @@ export discover_files := func(root_path, cfg, recursive) {
 			}
 
 			if type(err) == "null" {
-				entries = sort_strings_asc(entries)
 				for name in entries {
 					if should_skip_name(name) == false {
 						child := path_join(current, name)
@@ -88,6 +87,9 @@ export discover_files := func(root_path, cfg, recursive) {
 								if has_key(seen, child) == 0 {
 									seen[child] := true
 									files := push(files, child)
+									if limit > 0 && len(files) >= limit {
+										return sort_strings_asc(files)
+									}
 								}
 							}
 						}
@@ -105,6 +107,9 @@ export discover_files := func(root_path, cfg, recursive) {
 				if has_key(seen, current) == 0 {
 					seen[current] := true
 					files := push(files, current)
+					if limit > 0 && len(files) >= limit {
+						return sort_strings_asc(files)
+					}
 				}
 			}
 		}
@@ -113,8 +118,11 @@ export discover_files := func(root_path, cfg, recursive) {
 	return sort_strings_asc(files)
 }
 
+export discover_files := func(root_path, cfg, recursive) {
+	return discover_files_up_to(root_path, cfg, recursive, 0)
+}
+
 export ingest_documents := func(root_path, cfg, recursive) {
-	files := discover_files(root_path, cfg, recursive)
 	documents := []
 	errors := []
 	max_bytes := dict_get_or(cfg, "max_file_bytes", 5000000)
@@ -122,6 +130,7 @@ export ingest_documents := func(root_path, cfg, recursive) {
 	if max_files < 1 {
 		max_files = 1
 	}
+	files := discover_files_up_to(root_path, cfg, recursive, max_files + 1)
 	max_total_bytes := dict_get_or(cfg, "api_guardrail_ingest_max_total_bytes", 50000000)
 	if max_total_bytes < 1024 {
 		max_total_bytes = 1024
@@ -135,7 +144,8 @@ export ingest_documents := func(root_path, cfg, recursive) {
 			"message": "Ingest request exceeds configured file-count guardrail",
 			"details": {
 				"max_files": max_files,
-				"actual_files": len(files)
+				"actual_files": len(files),
+				"count_is_lower_bound": true
 			}
 		}
 		errors := push(errors, {
@@ -225,7 +235,9 @@ export ingest_documents := func(root_path, cfg, recursive) {
 				parse_error = "ingest_capability_scope_invalid"
 			} else {
 				try {
-					doc = parse_file_beneath(path, cfg, capability_root, capability_relative)
+					parse_cfg := cfg
+					parse_cfg["ingest_reserved_file_bytes"] := size
+					doc = parse_file_beneath(path, parse_cfg, capability_root, capability_relative)
 				} except e {
 					parse_error = e
 				}
