@@ -10,15 +10,16 @@ func expect(condition, label) {
 
 kujo_bin := env_or("KUJO_BIN", "kujo")
 suffix := to_string(current_timestamp())
-fake_bin_dir := "/tmp/kujo-rag-staged-fake-curl-" + suffix
+fake_bin_dir := "./results/kujo-rag-staged-fake-curl-" + suffix
 fake_curl := fake_bin_dir + "/curl"
-args_log := "/tmp/kujo-rag-staged-curl-args-" + suffix + ".log"
-state_file := "/tmp/kujo-rag-staged-count-" + suffix
-alias_state_file := "/tmp/kujo-rag-staged-alias-" + suffix
-upsert_count_file := "/tmp/kujo-rag-staged-upserts-" + suffix
-points_state_dir := "/tmp/kujo-rag-staged-points-" + suffix
-bad_readback_marker := "/tmp/kujo-rag-staged-bad-readback-" + suffix
+args_log := "./results/kujo-rag-staged-curl-args-" + suffix + ".log"
+state_file := "./results/kujo-rag-staged-count-" + suffix
+alias_state_file := "./results/kujo-rag-staged-alias-" + suffix
+upsert_count_file := "./results/kujo-rag-staged-upserts-" + suffix
+points_state_dir := "./results/kujo-rag-staged-points-" + suffix
+bad_readback_marker := "./results/kujo-rag-staged-bad-readback-" + suffix
 
+if path_exists("./results") == false { create_dir("./results") }
 create_dir(fake_bin_dir)
 create_dir(points_state_dir)
 script_lines := [

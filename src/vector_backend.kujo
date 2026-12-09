@@ -143,14 +143,21 @@ func qdrant_header_file(cfg, collection) {
 	if api_key != "" {
 		lines = push(lines, "api-key: " + api_key)
 	}
-	write_file(header_file_path, join(lines, "\n") + "\n")
-	_ = execute_status("chmod 600 " + shell_quote(header_file_path), {"timeout_ms": 5000})
+	// Open a fresh owner-only file before receiving the credential on stdin.
+	write_result := spawn_process(["sh", "-c", "umask 077; set -C; exec 3> \"$1\" || exit 1; cat >&3 || { rm -f -- \"$1\"; exit 1; }", "qdrant-header", header_file_path], {
+		"stdin": join(lines, "\n") + "\n",
+		"inherit_env": false,
+		"env_allow": ["PATH"],
+		"timeout_ms": 5000,
+		"max_output_bytes": 4096
+	})
+	assert(command_success(write_result), "Could not create the private Qdrant header file")
 	return header_file_path
 }
 
 func qdrant_tmp_file_path(prefix, collection, suffix) {
-	id := substring(sha256(prefix + ":" + collection + ":" + to_string(current_timestamp())), 0, 16)
-	return "/tmp/kujo_rag_" + prefix + "_" + id + suffix
+	id := sha256(collection + ":" + uuid_v4())
+	return env_or("TMPDIR", "/tmp") + "/kujo_rag_" + prefix + "_" + id + suffix
 }
 
 func qdrant_points_payload(index) {
