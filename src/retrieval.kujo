@@ -577,6 +577,7 @@ func remove_array_index(items, index) {
 func rerank_with_mmr(scored, vector_lookup, top_k, lambda) {
 	candidates := rank_desc(scored, "score", len(scored))
 	selected := []
+	penalties := []
 	limit := top_k
 	if limit > len(candidates) {
 		limit = len(candidates)
@@ -588,27 +589,28 @@ func rerank_with_mmr(scored, vector_lookup, top_k, lambda) {
 		best_relevance := -1000000000.0
 		best_chunk_id := ""
 
+		next_penalties := []
+		has_previous := len(selected) > 0
+		previous_id := ""
+		if has_previous {
+			previous_id = dict_get_or(selected[len(selected) - 1], "chunk_id", "")
+		}
 		i := 0
 		while i < len(candidates) {
 			item := candidates[i]
 			chunk_id := dict_get_or(item, "chunk_id", "")
 			relevance := num_or(dict_get_or(item, "score", 0.0), 0.0)
 			novelty_penalty := 0.0
-			if len(selected) > 0 {
-				if has_key(vector_lookup, chunk_id) == 1 {
-					max_similarity := 0.0
-					for chosen in selected {
-						chosen_chunk_id := dict_get_or(chosen, "chunk_id", "")
-						if has_key(vector_lookup, chosen_chunk_id) == 1 {
-							sim := cosine_similarity(vector_lookup[chunk_id], vector_lookup[chosen_chunk_id])
-							if sim > max_similarity {
-								max_similarity = sim
-							}
-						}
+			if has_previous {
+				novelty_penalty = penalties[i]
+				if has_key(vector_lookup, chunk_id) == 1 && has_key(vector_lookup, previous_id) == 1 {
+					similarity := cosine_similarity(vector_lookup[chunk_id], vector_lookup[previous_id])
+					if similarity > novelty_penalty {
+						novelty_penalty = similarity
 					}
-					novelty_penalty = max_similarity
 				}
 			}
+			next_penalties = push(next_penalties, novelty_penalty)
 
 			mmr_value := (to_float(lambda) * relevance) - ((1.0 - to_float(lambda)) * novelty_penalty)
 			is_better := false
@@ -634,6 +636,7 @@ func rerank_with_mmr(scored, vector_lookup, top_k, lambda) {
 
 		selected := push(selected, candidates[best_index])
 		candidates := remove_array_index(candidates, best_index)
+		penalties = remove_array_index(next_penalties, best_index)
 	}
 
 	return selected
