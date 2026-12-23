@@ -1941,8 +1941,8 @@ func emit_query_stage_traces(cfg, req, namespace, stage_timings, cache_hit) {
 	i := 0
 	while i < len(stages) {
 		stage := stages[i]
-		elapsed_ms := num_or(dict_get_or(stage_timings, stage, 0), 0)
-		if elapsed_ms > 0 {
+		elapsed_ms := num_or(dict_get_or(stage_timings, stage, -1), -1)
+		if elapsed_ms >= 0 {
 			stage_started := current_timestamp() - elapsed_ms
 			trace_emit(cfg, req, "query.stage." + stage, stage, "ok", stage_started, {
 				"namespace": namespace,
