@@ -1,6 +1,6 @@
-FROM rust:1.81-bookworm
+FROM rust:1.96.0-bookworm
 
-ARG KUJO_RUNTIME_REF=b1cec6b6c0f22e9015f5a8d3d1afc7e30b6964f7
+ARG KUJO_RUNTIME_REF=82c79a67849d8b8c1ddf6998df3a64dea2c7aadc
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends git ca-certificates \
