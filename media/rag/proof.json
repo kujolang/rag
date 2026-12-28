@@ -1,0 +1,51 @@
+{
+  "files": [
+    "agenda.md",
+    "badges.md",
+    "meals.md",
+    "posters.md",
+    "speakers.md",
+    "travel.md",
+    "venue.md",
+    "volunteers.md",
+    "wifi.md",
+    "workshops.md"
+  ],
+  "stats": {
+    "docs_loaded": 10,
+    "errors": 0,
+    "files_seen": 10,
+    "total_bytes_estimate": 564
+  },
+  "provider": "hash",
+  "chunks": 10,
+  "speaker": {
+    "question": "When are speaker slides due?",
+    "answer": "Answer draft based on retrieved sources:\nQuestion: When are speaker slides due?\n- handbook/speakers.md (1-5): # Speaker slides\n\nSubmit final slides by May 12.\nUpload the PDF through the speaker portal.\n",
+    "count": 1,
+    "path": "handbook/speakers.md",
+    "line_start": 1,
+    "line_end": 5,
+    "source": [
+      "# Speaker slides",
+      "",
+      "Submit final slides by May 12.",
+      "Upload the PDF through the speaker portal.",
+      ""
+    ]
+  },
+  "poster": {
+    "question": "What is the poster deadline?",
+    "answer": "Answer draft based on retrieved sources:\nQuestion: What is the poster deadline?\n- handbook/posters.md (1-4): # Poster deadline\n\nSubmit poster files by May 8.\n",
+    "count": 1,
+    "path": "handbook/posters.md",
+    "line_start": 1,
+    "line_end": 4,
+    "source": [
+      "# Poster deadline",
+      "",
+      "Submit poster files by May 8.",
+      ""
+    ]
+  }
+}
