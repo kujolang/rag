@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG · Check the source</title>
+<meta name="description" content="See an agent find the right deadline in ten sample files and cite the exact source.">
+<meta property="og:image" content="https://kujo-rag-a6d7540.devio-digital.workers.dev/poster-mono.jpg">
+<style>
+@font-face{font-family:"Departure Mono";src:url(DepartureMono-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
+body{margin:0;background:white;color:black;font:16px/1.5 "Departure Mono",monospace}
+main{width:min(92vw,1160px,132vh);margin:4vh auto}
+header,footer,h1{display:flex;gap:1em;flex-wrap:wrap;align-items:center}
+h1{font-size:clamp(20px,3vw,30px);font-weight:400;gap:.55em;margin-right:auto}
+video{width:100%;aspect-ratio:16/9;display:block;background:white;border-block:2px solid black}
+video::cue{font-family:"Departure Mono",monospace;color:white;background:black}
+footer{margin-top:1.4em}
+span{margin-right:auto}
+a{color:black;text-underline-offset:5px}
+header a,a[download]{background:black;color:white;padding:.45em .85em;text-decoration:none}
+a:hover{text-decoration:underline}
+section{padding:1em 0;border-bottom:2px solid}h2{font-size:1.3em;font-weight:400}button{border:2px solid;font:inherit;background:white;color:black;padding:.55em .8em;margin:0 .7em .6em 0;cursor:pointer}button[aria-pressed=true]{background:black;color:white;border-color:black}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:1em}
+</style>
+<main>
+<header><h1><img src="K.svg" width="36" height="36" alt="">Kujo / RAG</h1><a href="https://github.com/kujolang/rag">Try RAG</a></header>
+<video controls playsinline preload="metadata" poster="poster-mono.jpg" src="RAG.mp4?v=mono" aria-label="RAG workflow demonstration">
+<track kind="captions" src="captions.vtt" srclang="en" label="English">
+</video>
+<section>
+<h2>Replay the two sample queries</h2>
+<p>Recorded locally with Kujo RAG against a fictional conference handbook.</p>
+<div id="options"></div>
+<pre aria-live="polite" id="citation"></pre>
+</section>
+<script>
+const buttons=document.querySelector('#options')
+const cite=document.querySelector('#citation')
+fetch('proof.json').then(r=>r.json()).then(({speaker,poster})=>{
+ for(const result of [speaker,poster]){
+  const button=document.createElement('button')
+  button.textContent=result.question
+  button.onclick=()=>{
+   for(const b of buttons.children)b.setAttribute('aria-pressed',String(b===button))
+   cite.textContent=result.path+'  /  lines '+result.line_start+'–'+result.line_end+'\n\n'+result.source.map((line,i)=>(i+1)+'   '+line).join('\n')
+  }
+  buttons.append(button)
+ }
+ buttons.firstChild.click()
+}).catch(()=>{cite.textContent='Open the CLI evidence below to read the source excerpts.'})
+</script>
+<footer><span>RAG 1.1.0</span>
+<a href="proof.json">Inspect CLI evidence</a>
+<a href="https://github.com/kujolang/rag/tree/main/media/rag">Explore the demo</a>
+<a download href="RAG.mp4?v=mono">Download MP4</a></footer>
+</main>
+</html>

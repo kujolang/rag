@@ -1,0 +1,73 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 7,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Ask your agent for a deadline. Get the source, too."
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "When are speaker slides due? Two dates look plausible."
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "Our sample handbook has ten files."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Kujo Rag indexes them locally, without a model key."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "Set the result limit to one."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Now your agent asks the question."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "The first match is the speaker guide."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "The citation points to lines one through five."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Line three says to submit slides by May twelfth."
+    },
+    {
+      "start": 36.08,
+      "end": 39.98,
+      "text": "May eighth? That’s the deadline for posters."
+    },
+    {
+      "start": 40.08,
+      "end": 44.98,
+      "text": "Now your agent can answer with a date you can check."
+    },
+    {
+      "start": 45.08,
+      "end": 47.98,
+      "text": "Kujo Rag. Built with Kujo."
+    }
+  ]
+}

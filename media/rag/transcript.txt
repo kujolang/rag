@@ -1,0 +1,23 @@
+Ask your agent for a deadline. Get the source, too.
+
+When are speaker slides due? Two dates look plausible.
+
+Our sample handbook has ten files.
+
+Kujo Rag indexes them locally, without a model key.
+
+Set the result limit to one.
+
+Now your agent asks the question.
+
+The first match is the speaker guide.
+
+The citation points to lines one through five.
+
+Line three says to submit slides by May twelfth.
+
+May eighth? That’s the deadline for posters.
+
+Now your agent can answer with a date you can check.
+
+Kujo Rag. Built with Kujo.

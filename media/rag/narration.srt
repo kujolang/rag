@@ -1,0 +1,54 @@
+1
+00:00:00,080 --> 00:00:03,980
+Ask your agent for a deadline.
+Get the source, too.
+
+2
+00:00:04,080 --> 00:00:07,980
+When are speaker slides due?
+Two dates look plausible.
+
+3
+00:00:08,080 --> 00:00:11,980
+Our sample handbook has ten files.
+
+4
+00:00:12,080 --> 00:00:15,980
+Kujo Rag indexes them
+locally, without a model key.
+
+5
+00:00:16,080 --> 00:00:19,980
+Set the result limit to one.
+
+6
+00:00:20,080 --> 00:00:23,980
+Now your agent asks the question.
+
+7
+00:00:24,080 --> 00:00:27,980
+The first match is the speaker guide.
+
+8
+00:00:28,080 --> 00:00:31,980
+The citation points to
+lines one through five.
+
+9
+00:00:32,080 --> 00:00:35,980
+Line three says to submit
+slides by May twelfth.
+
+10
+00:00:36,080 --> 00:00:39,980
+May eighth?
+That’s the deadline for posters.
+
+11
+00:00:40,080 --> 00:00:44,980
+Now your agent can answer
+with a date you can check.
+
+12
+00:00:45,080 --> 00:00:47,980
+Kujo Rag. Built with Kujo.
