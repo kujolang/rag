@@ -1,4 +1,4 @@
-from src.common import dict_get_or, tokenize, magnitude, successful_ai_payload
+from src.value_helpers import value_or, text_tokens, vector_magnitude, ai_payload
 
 func embedding_provider_registry() {
 	return {
@@ -9,11 +9,11 @@ func embedding_provider_registry() {
 }
 
 func embedding_cache_enabled(cfg) {
-	return dict_get_or(cfg, "embedding_cache_enabled", true) && dict_get_or(cfg, "at_rest_encryption_enabled", false) == false
+	return value_or(cfg, "embedding_cache_enabled", true) && value_or(cfg, "at_rest_encryption_enabled", false) == false
 }
 
 func resolve_provider_name(cfg) {
-	provider := to_lower(dict_get_or(cfg, "embedding_provider", "hash"))
+	provider := to_lower(value_or(cfg, "embedding_provider", "hash"))
 	registry := embedding_provider_registry()
 	if has_key(registry, provider) == 0 {
 		return {
@@ -32,19 +32,19 @@ func resolve_provider_name(cfg) {
 # No credentials in persistent model identity. Cache scope separately
 # partitions entries by authorization context.
 export indexed_embedding_space := func(cfg) {
-	if dict_get_or(cfg, "ai_embed_batch_size", 1) == 1 { return "" }
+	if value_or(cfg, "ai_embed_batch_size", 1) == 1 { return "" }
 	if resolve_provider_name(cfg)["resolved"] != "ai" { return "" }
 	return sha256(to_json([
-		dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", "")),
-		dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", "")),
-		dict_get_or(cfg, "embedding_dims", 256)
+		value_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", "")),
+		value_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", "")),
+		value_or(cfg, "embedding_dims", 256)
 	]))
 }
 
 # Empty indexes have no prior vectors to mix with the requested space.
 export embedding_space_matches := func(index, space) {
-	stored := dict_get_or(dict_get_or(index, "meta", {}), "indexed_embedding_space", "")
-	return space == stored || len(dict_get_or(index, "vectors", [])) == 0
+	stored := value_or(value_or(index, "meta", {}), "indexed_embedding_space", "")
+	return space == stored || len(value_or(index, "vectors", [])) == 0
 }
 
 export get_embedding_provider_registry := func() {
@@ -118,7 +118,7 @@ func zero_vector(dims) {
 }
 
 func normalize(vec) {
-	m := magnitude(vec)
+	m := vector_magnitude(vec)
 	if m <= 0.0 {
 		return vec
 	}
@@ -131,7 +131,7 @@ func normalize(vec) {
 
 func hash_embed_one(text, dims) {
 	vec := zero_vector(dims)
-	tokens := tokenize(text)
+	tokens := text_tokens(text)
 	for token in tokens {
 		h := sha256(token)
 		n := hex_to_int(substring(h, 0, 8))
@@ -142,7 +142,7 @@ func hash_embed_one(text, dims) {
 }
 
 func hash_embed_many(texts, cfg) {
-	dims := dict_get_or(cfg, "embedding_dims", 256)
+	dims := value_or(cfg, "embedding_dims", 256)
 	vectors := []
 	for text in texts {
 		vectors := push(vectors, hash_embed_one(text, dims))
@@ -158,19 +158,19 @@ func hash_embed_many(texts, cfg) {
 
 # Only callers that have verified indexed list support should opt in.
 func indexed_embedding_batch(texts, options, dims) {
-	result := successful_ai_payload(ai_embedding(texts, options))
-	body := dict_get_or(result, "json", {})
-	if type(body) != "dict" || dict_get_or(body, "model", "") != options["model"] { return [] }
-	rows := dict_get_or(body, "data", [])
+	result := ai_payload(ai_embedding(texts, options))
+	body := value_or(result, "json", {})
+	if type(body) != "dict" || value_or(body, "model", "") != options["model"] { return [] }
+	rows := value_or(body, "data", [])
 	if type(rows) != "array" || len(rows) != len(texts) { return [] }
 	ordered := []
 	for text in texts { ordered = push(ordered, null) }
 	for row in rows {
 		if type(row) != "dict" { return [] }
-		index := dict_get_or(row, "index", null)
+		index := value_or(row, "index", null)
 		if type(index) != "int" || index < 0 || index >= len(texts) { return [] }
 		if type(ordered[index]) != "null" { return [] }
-		vector := dict_get_or(row, "embedding", [])
+		vector := value_or(row, "embedding", [])
 		if type(vector) != "array" || len(vector) != dims { return [] }
 		# The runtime checks numeric elements and nonfinite reductions.
 		_ := vec_norm(vector)
@@ -189,12 +189,12 @@ func batch_cancelled(cfg) {
 }
 
 func embed_indexed_batches(texts, options, cfg, size) {
-	limit := dict_get_or(cfg, "ai_embed_batch_tokens", 8192)
-	dims := dict_get_or(cfg, "embedding_dims", 256)
+	limit := value_or(cfg, "ai_embed_batch_tokens", 8192)
+	dims := value_or(cfg, "embedding_dims", 256)
 	if type(size) != "int" || size < 2 || size > 128 { return [] }
 	if type(limit) != "int" || limit < 1 || limit > 131072 { return [] }
 	if type(dims) != "int" || dims < 1 { return [] }
-	deadline := dict_get_or(cfg, "ai_embed_deadline_ms", null)
+	deadline := value_or(cfg, "ai_embed_deadline_ms", null)
 	if has_key(cfg, "ai_embed_deadline_ms") {
 		if type(deadline) != "int" || deadline <= current_timestamp() { return [] }
 	}
@@ -232,9 +232,9 @@ func embed_indexed_batches(texts, options, cfg, size) {
 }
 
 func ai_embed_many_or_fallback(texts, cfg) {
-	endpoint := dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", ""))
-	model := dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", ""))
-	api_key := dict_get_or(cfg, "openai_api_key", env_or("OPENAI_API_KEY", ""))
+	endpoint := value_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", ""))
+	model := value_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", ""))
+	api_key := value_or(cfg, "openai_api_key", env_or("OPENAI_API_KEY", ""))
 
 	if endpoint == "" || model == "" {
 		return hash_fallback_with_error(texts, cfg, embedding_error("ai_provider_not_configured", "AI embedding provider is missing endpoint or model configuration", {
@@ -246,7 +246,7 @@ func ai_embed_many_or_fallback(texts, cfg) {
 	vectors := []
 	failed := false
 	failure_reason := ""
-	batch_size := dict_get_or(cfg, "ai_embed_batch_size", 1)
+	batch_size := value_or(cfg, "ai_embed_batch_size", 1)
 	if batch_size != 1 {
 		try {
 			vectors = embed_indexed_batches(texts, {"endpoint": endpoint, "model": model, "api_key": api_key}, cfg, batch_size)
@@ -268,8 +268,8 @@ func ai_embed_many_or_fallback(texts, cfg) {
 				call_error := e
 			}
 
-			payload := successful_ai_payload(result)
-			emb := dict_get_or(payload, "vector", dict_get_or(payload, "embedding", []))
+			payload := ai_payload(result)
+			emb := value_or(payload, "vector", value_or(payload, "embedding", []))
 			if type(call_error) != "null" || type(emb) != "array" || len(emb) == 0 {
 				failed = true
 				failure_reason = "AI embedding response did not return a usable vector"
@@ -337,10 +337,10 @@ export embed_texts := func(texts, cfg) {
 export embed_chunks := func(chunks, cfg) {
 	texts := []
 	for chunk in chunks {
-		texts := push(texts, dict_get_or(chunk, "text", ""))
+		texts := push(texts, value_or(chunk, "text", ""))
 	}
 	embeddings := embed_texts(texts, cfg)
-	vectors := dict_get_or(embeddings, "vectors", [])
+	vectors := value_or(embeddings, "vectors", [])
 
 	result := []
 	i := 0
@@ -351,9 +351,9 @@ export embed_chunks := func(chunks, cfg) {
 			vec := vectors[i]
 		}
 		record := {
-			"chunk_id": dict_get_or(chunk, "chunk_id", ""),
+			"chunk_id": value_or(chunk, "chunk_id", ""),
 			"embedding": vec,
-			"provider": dict_get_or(embeddings, "provider", "hash")
+			"provider": value_or(embeddings, "provider", "hash")
 		}
 		result := push(result, record)
 		i := i + 1
@@ -361,8 +361,8 @@ export embed_chunks := func(chunks, cfg) {
 
 	return {
 		"vectors": result,
-		"provider": dict_get_or(embeddings, "provider", "hash"),
-		"meta": dict_get_or(embeddings, "meta", {}),
-		"error": dict_get_or(embeddings, "error", null)
+		"provider": value_or(embeddings, "provider", "hash"),
+		"meta": value_or(embeddings, "meta", {}),
+		"error": value_or(embeddings, "error", null)
 	}
 }

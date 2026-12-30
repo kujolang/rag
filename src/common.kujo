@@ -1,14 +1,7 @@
+from src.value_helpers import value_or, ai_payload, normalized_text, text_tokens, vector_magnitude
 # Shared utilities for Kujo RAG.
 
-export dict_get_or := func(obj, key, default_value) {
-	if type(obj) != "dict" {
-		return default_value
-	}
-	if has_key(obj, key) == 1 {
-		return obj[key]
-	}
-	return default_value
-}
+export dict_get_or := value_or
 
 export str_or := func(value, default_value) {
 	if type(value) == "string" {
@@ -24,20 +17,7 @@ export num_or := func(value, default_value) {
 	return default_value
 }
 
-export successful_ai_payload := func(result) {
-	if type(result) == "dict" && dict_get_or(result, "ok", true) == true {
-		return result
-	}
-	match result {
-		case Ok(value): {
-			if type(value) == "dict" {
-				return value
-			}
-		}
-		case _: {}
-	}
-	return {}
-}
+export successful_ai_payload := ai_payload
 
 # Resolve the caller's lexical path beneath a stable filesystem root. File
 # paths must not be canonicalized here: canonicalizing after authorization
@@ -161,30 +141,9 @@ export clamp := func(value, min_value, max_value) {
 	return v
 }
 
-export normalize_text := func(text) {
-	if type(text) != "string" {
-		return ""
-	}
-	clean := to_lower(text)
-	clean := regex_replace(clean, "[^a-z0-9\\s]", " ")
-	clean := regex_replace(clean, "\\s+", " ")
-	return trim(clean)
-}
+export normalize_text := normalized_text
 
-export tokenize := func(text) {
-	norm := normalize_text(text)
-	if norm == "" {
-		return []
-	}
-	raw := split(norm, " ")
-	tokens := []
-	for token in raw {
-		if token != "" {
-			tokens := push(tokens, token)
-		}
-	}
-	return tokens
-}
+export tokenize := text_tokens
 
 export term_frequency := func(tokens) {
 	freq := {}
@@ -214,20 +173,7 @@ export dot_product := func(a, b) {
 	return total
 }
 
-export magnitude := func(vec) {
-	if type(vec) != "array" {
-		return 0.0
-	}
-	total := 0.0
-	for n in vec {
-		v := to_float(n)
-		total := total + (v * v)
-	}
-	if total <= 0.0 {
-		return 0.0
-	}
-	return sqrt(total)
-}
+export magnitude := vector_magnitude
 
 export cosine_similarity := func(a, b) {
 	denom := magnitude(a) * magnitude(b)

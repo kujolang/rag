@@ -1,0 +1,66 @@
+# Shared leaf functions. Keep embedding-only imports independent of file and ranking helpers.
+
+export value_or := func(obj, key, default_value) {
+	if type(obj) != "dict" {
+		return default_value
+	}
+	if has_key(obj, key) == 1 {
+		return obj[key]
+	}
+	return default_value
+}
+
+export ai_payload := func(result) {
+	if type(result) == "dict" && value_or(result, "ok", true) == true {
+		return result
+	}
+	match result {
+		case Ok(value): {
+			if type(value) == "dict" {
+				return value
+			}
+		}
+		case _: {}
+	}
+	return {}
+}
+
+export normalized_text := func(text) {
+	if type(text) != "string" {
+		return ""
+	}
+	clean := to_lower(text)
+	clean := regex_replace(clean, "[^a-z0-9\\s]", " ")
+	clean := regex_replace(clean, "\\s+", " ")
+	return trim(clean)
+}
+
+export text_tokens := func(text) {
+	norm := normalized_text(text)
+	if norm == "" {
+		return []
+	}
+	raw := split(norm, " ")
+	tokens := []
+	for token in raw {
+		if token != "" {
+			tokens := push(tokens, token)
+		}
+	}
+	return tokens
+}
+
+export vector_magnitude := func(vec) {
+	if type(vec) != "array" {
+		return 0.0
+	}
+	total := 0.0
+	for n in vec {
+		v := to_float(n)
+		total := total + (v * v)
+	}
+	if total <= 0.0 {
+		return 0.0
+	}
+	return sqrt(total)
+}
