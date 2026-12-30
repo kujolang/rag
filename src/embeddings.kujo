@@ -278,6 +278,55 @@ func hash_embed_many(texts, cfg) {
 	}
 }
 
+# Only callers that have verified indexed list support should opt in.
+func indexed_embedding_batch(texts, options, dims) {
+	result := successful_ai_payload(ai_embedding(texts, options))
+	body := dict_get_or(result, "json", {})
+	if type(body) != "dict" || dict_get_or(body, "model", "") != options["model"] { return [] }
+	rows := dict_get_or(body, "data", [])
+	if type(rows) != "array" || len(rows) != len(texts) { return [] }
+	ordered := []
+	for text in texts { ordered = push(ordered, null) }
+	for row in rows {
+		if type(row) != "dict" { return [] }
+		index := dict_get_or(row, "index", null)
+		if type(index) != "int" || index < 0 || index >= len(texts) { return [] }
+		if type(ordered[index]) != "null" { return [] }
+		vector := dict_get_or(row, "embedding", [])
+		if type(vector) != "array" || len(vector) != dims { return [] }
+		# The runtime checks numeric elements and nonfinite reductions.
+		_ := vec_norm(vector)
+		ordered[index] = normalize(vector)
+	}
+	return ordered
+}
+
+func embed_indexed_batches(texts, options, cfg, size) {
+	limit := dict_get_or(cfg, "ai_embed_batch_tokens", 8192)
+	dims := dict_get_or(cfg, "embedding_dims", 256)
+	if type(size) != "int" || size < 2 || size > 128 { return [] }
+	if type(limit) != "int" || limit < 1 || limit > 131072 { return [] }
+	if type(dims) != "int" || dims < 1 { return [] }
+	vectors := []
+	offset := 0
+	while offset < len(texts) {
+		batch := []
+		remaining := limit
+		while offset < len(texts) && len(batch) < size {
+			count := ai_count_tokens(texts[offset])
+			if count > limit { return [] }
+			if count > remaining { break }
+			batch = push(batch, texts[offset])
+			remaining = remaining - count
+			offset = offset + 1
+		}
+		rows := indexed_embedding_batch(batch, options, dims)
+		if len(rows) != len(batch) { return [] }
+		for vector in rows { vectors = push(vectors, vector) }
+	}
+	return vectors
+}
+
 func ai_embed_many_or_fallback(texts, cfg) {
 	endpoint := dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", ""))
 	model := dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", ""))
@@ -293,27 +342,37 @@ func ai_embed_many_or_fallback(texts, cfg) {
 	vectors := []
 	failed := false
 	failure_reason := ""
-	for text in texts {
-		result := null
-		call_error := null
+	batch_size := dict_get_or(cfg, "ai_embed_batch_size", 1)
+	if batch_size != 1 {
 		try {
-			result := ai_embedding(text, {
-				"endpoint": endpoint,
-				"model": model,
-				"api_key": api_key
-			})
-		} except e {
-			call_error := e
+			vectors = embed_indexed_batches(texts, {"endpoint": endpoint, "model": model, "api_key": api_key}, cfg, batch_size)
+		} except _ {
+			vectors = []
 		}
+		failure_reason = "Invalid batch limits or indexed embedding response"
+	} else {
+		for text in texts {
+			result := null
+			call_error := null
+			try {
+				result := ai_embedding(text, {
+					"endpoint": endpoint,
+					"model": model,
+					"api_key": api_key
+				})
+			} except e {
+				call_error := e
+			}
 
-		payload := successful_ai_payload(result)
-		emb := dict_get_or(payload, "vector", dict_get_or(payload, "embedding", []))
-		if type(call_error) != "null" || type(emb) != "array" || len(emb) == 0 {
-			failed = true
-			failure_reason = "AI embedding response did not return a usable vector"
-			break
+			payload := successful_ai_payload(result)
+			emb := dict_get_or(payload, "vector", dict_get_or(payload, "embedding", []))
+			if type(call_error) != "null" || type(emb) != "array" || len(emb) == 0 {
+				failed = true
+				failure_reason = "AI embedding response did not return a usable vector"
+				break
+			}
+			vectors = push(vectors, normalize(emb))
 		}
-		vectors = push(vectors, normalize(emb))
 	}
 
 	if failed || len(vectors) != len(texts) {
@@ -342,6 +401,9 @@ export embed_texts := func(texts, cfg) {
 	cache_scope := "hash"
 	if resolved_provider == "ai" {
 		cache_scope = ai_cache_scope(cfg)
+		if dict_get_or(cfg, "ai_embed_batch_size", 1) != 1 {
+			cache_scope = cache_scope + ":indexed-v1"
+		}
 	}
 	cache_enabled := embedding_cache_enabled(cfg)
 	cache_state := default_embedding_cache_state()

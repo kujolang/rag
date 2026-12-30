@@ -867,3 +867,17 @@ MIT
 See [the preference contract and live pilot](docs/RETRIEVAL_PREFERENCES.md) for opt-in fenced-example indexing, upstream selection, cache variants, MIME-aware HTTP ingestion, and measurements.
 
 For the private local docs.kujolang.ai dogfood installation, see [Local Kujo documentation](docs/LOCAL_KUJO_DOCS.md).
+
+### Opt-in indexed embeddings
+
+For providers verified to accept lists and return OpenAI-style indexed rows,
+pass `ai_embed_batch_size` (2–128), the exact `embedding_dims` and optionally
+`ai_embed_batch_tokens` (1–131072, default 8192) in the configuration passed
+to `embed_texts` or `embed_chunks`. The token budget is a runtime estimate.
+Batches run sequentially, including a final singleton list. The returned model
+must exactly match the request. A missing index, duplicate, wrong shape,
+oversize input or failed request invokes the whole-call hash fallback with
+error metadata. Check provider and error before replacing a model index.
+Batch cache entries are isolated from legacy entries. Leave the size unset
+or set it to 1 for single-input providers and older runtimes. List mode
+requires native list input, raw JSON data, ai_count_tokens and vec_norm.

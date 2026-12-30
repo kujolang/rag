@@ -917,3 +917,11 @@ if file_exists("results/test.pdf") {
 }
 
 print("test_unit: ok")
+
+# Invalid batch settings and oversized individual inputs cannot issue a request.
+for batch_cfg in [{"ai_embed_batch_size":129}, {"ai_embed_batch_size":4,"ai_embed_batch_tokens":1}] {
+	batch_result := embed_texts(["alpha","beta"], {...batch_cfg, "embedding_provider":"ai", "embedding_dims":3, "embedding_cache_enabled":false, "ai_embed_model":"fixture", "ai_embed_endpoint":"invalid", "openai_api_key":""})
+	assert_equal(batch_result["provider"], "hash")
+	assert_equal(batch_result["error"]["code"], "ai_embedding_failed")
+	assert_equal(len(batch_result["vectors"]), 2)
+}
