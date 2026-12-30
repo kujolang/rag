@@ -357,6 +357,13 @@ func evaluate_case(index, cfg, case_item) {
 	error_message := ""
 	try {
 		query_result := query_rag(index, query, cfg, null, null)
+		// A provider failure cannot satisfy a no-answer case, even if the
+		// expected citation count, confidence and grounding are all zero.
+		if dict_get_or(query_result, "ok", true) == false {
+			failure := dict_get_or(query_result, "error", {})
+			error_message = str_or(dict_get_or(failure, "code", ""), "")
+			if error_message == "" { error_message = "retrieval_failed" }
+		}
 	} except e {
 		error_message := to_string(e)
 	}

@@ -1,0 +1,11 @@
+from src.release_eval import run_release_evaluation
+result := run_release_evaluation({
+ "corpus_path":"./corpus","index_path":"./results/index.json",
+ "golden_queries_path":"./cases.json","embedding_provider":"ai",
+ "runtime_overrides":{"embedding_dims":16,"ai_embed_batch_size":4,
+ "ai_embed_endpoint":env("FIXTURE_ENDPOINT"),"ai_embed_model":"local",
+ "openai_api_key":"fixture-only","embedding_cache_enabled":false}
+})
+metrics := result["metrics"]
+row := result["results"][0]
+print(to_json({"total":metrics["total_cases"],"errors":metrics["error_count"],"rate":metrics["error_rate"],"passed":metrics["passed_cases"],"error":row["error"],"message":row["error_message"],"gate":result["gates"]["error_rate"]}))

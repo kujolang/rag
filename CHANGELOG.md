@@ -4,6 +4,8 @@ All notable changes to Kujo RAG are documented here.
 
 ## [Unreleased]
 
+- Count unsuccessful retrievals as evaluation errors and return nonzero CLI status on query failure.
+
 - Report indexed retrieval failures in POST /query before caching or recording a session turn.
 
 - Check every populated federation target before requesting query embeddings.

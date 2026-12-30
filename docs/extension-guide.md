@@ -73,3 +73,13 @@ When adding a retrieval extension:
 ## Documentation example selection
 
 See [the preference contract and live pilot](RETRIEVAL_PREFERENCES.md) for opt-in fenced-example indexing, upstream selection, cache variants, MIME-aware HTTP ingestion, and measurements.
+
+### Indexed retrieval failures
+
+Use the structured query result for operations that need error reporting.
+An explicit `ok: false` from `query_rag` or `query_rag_federated` must
+stop answer generation, session updates and query caching. The HTTP
+handler uses the existing error envelope. CLI query and demo exit with 1.
+Release evaluation counts a failed query as an error, even for a case
+expecting no citations. A successful empty retrieval remains a normal
+candidate for the no-answer checks.
