@@ -874,7 +874,8 @@ For providers verified to accept lists and return OpenAI-style indexed rows,
 pass `ai_embed_batch_size` (2–128), the exact `embedding_dims` and optionally
 `ai_embed_batch_tokens` (1–131072, default 8192) in the configuration passed
 to `embed_texts` or `embed_chunks`. The token budget is a runtime estimate.
-Batches run sequentially, including a final singleton list. The returned model
+The client checks all uncached inputs against the individual token limit before
+sending the first request. Batches run sequentially, including a final singleton list. The returned model
 must exactly match the request. A missing index, duplicate, wrong shape,
 oversize input or failed request invokes the whole-call hash fallback with
 error metadata. Check provider and error before replacing a model index.
