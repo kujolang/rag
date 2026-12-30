@@ -1,3 +1,4 @@
+from src.vector_backend import persist_index_with_backend
 from src.config import load_config, ensure_runtime_dirs
 from src.query_api import start_api_server
 from src.embeddings import indexed_embedding_space
@@ -16,4 +17,9 @@ bad := {...good,"meta":{"indexed_embedding_space":"other"}}
 result := query_rag_federated([{"namespace":"a","index":good},{"namespace":"b","index":bad}],"mixed",cfg,null,null,{})
 assert_equal(result["error"]["code"],"embedding_space_mismatch")
 assert_equal(result["citations"],[])
+if env_or("TEST_CASE","") == "conflict" {
+    persisted := persist_index_with_backend(cfg,{...bad,"chunks":[],"lexical":[],"documents":[]})
+    assert_equal(persisted["ok"],true)
+}
+if env_or("TEST_CASE","") == "missing" { cfg["ai_embed_endpoint"] = "" }
 start_api_server(cfg)
