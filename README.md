@@ -881,3 +881,8 @@ error metadata. Check provider and error before replacing a model index.
 Batch cache entries are isolated from legacy entries. Leave the size unset
 or set it to 1 for single-input providers and older runtimes. List mode
 requires native list input, raw JSON data, ai_count_tokens and vec_norm.
+
+Use a separate index path for indexed batches. The index binds a digest of
+endpoint, model and dimension to its vectors. A mismatched space fails before
+embedding, and a failed provider batch cannot replace a persisted model
+index. Use the original index when switching back to single requests.

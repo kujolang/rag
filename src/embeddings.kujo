@@ -161,6 +161,18 @@ func resolve_provider_name(cfg) {
 	}
 }
 
+# No credentials in persistent model identity. Cache scope separately
+# partitions entries by authorization context.
+export indexed_embedding_space := func(cfg) {
+	if dict_get_or(cfg, "ai_embed_batch_size", 1) == 1 { return "" }
+	if resolve_provider_name(cfg)["resolved"] != "ai" { return "" }
+	return sha256(to_json([
+		dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", "")),
+		dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", "")),
+		dict_get_or(cfg, "embedding_dims", 256)
+	]))
+}
+
 export get_embedding_provider_registry := func() {
 	return embedding_provider_registry()
 }
@@ -419,6 +431,13 @@ export embed_texts := func(texts, cfg) {
 			cache_key := embedding_cache_key(cache_scope, dims, text_value)
 			cached := embedding_cache_lookup(cache_state, cache_key)
 			vector := dict_get_or(cached, "vector", [])
+			if resolved_provider == "ai" && dict_get_or(cfg, "ai_embed_batch_size", 1) != 1 {
+				if type(vector) != "array" || len(vector) != dims {
+					vector = []
+				} else {
+					try { _ := vec_norm(vector) } except _ { vector = [] }
+				}
+			}
 			if dict_get_or(cached, "ok", false) && type(vector) == "array" && len(vector) > 0 {
 				slots = push(slots, vector)
 				cache_hits = cache_hits + 1

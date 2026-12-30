@@ -20,6 +20,14 @@ assert_true(to_bool(dict_get_or(summary, "documents", 0) >= 3))
 assert_true(to_bool(dict_get_or(summary, "chunks", 0) >= 3))
 
 index := load_or_initialize_index(cfg)
+# Reject a different model space before I/O or partial incremental replacement.
+before_space_check := sha256_file("./results/test_index.json")
+batch_cfg := {...cfg, "embedding_provider":"ai", "ai_embed_batch_size":4, "ai_embed_model":"fixture", "ai_embed_endpoint":"invalid"}
+conflict := build_rag_index("./examples/kujo_docs", batch_cfg, true)
+assert_equal(conflict["error"]["code"], "embedding_space_mismatch")
+assert_equal(sha256_file("./results/test_index.json"), before_space_check)
+wrong_query := query_rag(index, "module imports", batch_cfg, null, null)
+assert_equal(wrong_query["error"]["code"], "embedding_space_mismatch")
 query := query_rag(index, "How does Kujo handle module imports?", cfg, null, null)
 
 count := dict_get_or(query, "count", 0)

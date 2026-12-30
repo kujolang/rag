@@ -1,7 +1,7 @@
 from src.common import dict_get_or, num_or, str_or, bool_or, successful_ai_payload
 from src.ingestion import ingest_documents
 from src.chunking import chunk_documents
-from src.embeddings import embed_chunks
+from src.embeddings import embed_chunks, indexed_embedding_space
 from src.vector_store import build_index, index_summary
 from src.vector_backend import load_index_with_backend, persist_index_with_backend
 from src.retrieval import hybrid_search_with_stage_timings
@@ -566,6 +566,11 @@ func synthesize_answer(query, citations, cfg, response_policy) {
 
 export build_rag_index := func(root_path, cfg, recursive) {
 	existing_index := load_index_with_backend(cfg)
+	space := indexed_embedding_space(cfg)
+	stored_space := dict_get_or(dict_get_or(existing_index, "meta", {}), "indexed_embedding_space", "")
+	if space != stored_space && len(dict_get_or(existing_index, "vectors", [])) > 0 {
+		return {"ok":false, "error":{"code":"embedding_space_mismatch","message":"Use a separate index for a different embedding space."}}
+	}
 	existing_doc_index := existing_documents_index(existing_index)
 
 	ingest := ingest_documents(root_path, cfg, recursive)
@@ -589,6 +594,9 @@ export build_rag_index := func(root_path, cfg, recursive) {
 	reused := reusable_vectors_for_unchanged_docs(existing_index, unchanged_docs)
 	changed_chunks := chunk_documents(changed_docs, cfg)
 	changed_vectors := embed_chunks(changed_chunks, cfg)
+	if space != "" && len(changed_chunks) > 0 && changed_vectors["provider"] != "ai_embedding" {
+		return {"ok":false, "error":changed_vectors["error"], "ingest":ingest}
+	}
 
 	all_chunks := concat_arrays(dict_get_or(reused, "chunks", []), changed_chunks)
 	all_vectors := concat_arrays(dict_get_or(reused, "vectors", []), dict_get_or(changed_vectors, "vectors", []))
@@ -610,6 +618,7 @@ export build_rag_index := func(root_path, cfg, recursive) {
 	}
 
 	meta := dict_get_or(index, "meta", {})
+	if space != "" { meta["indexed_embedding_space"] := space }
 	meta["documents_index"] := build_documents_index(index, documents)
 	meta["incremental"] := incremental
 	index["meta"] := meta
@@ -959,6 +968,7 @@ export query_rag := func(index, query, cfg, filters, raw_session_history) {
 	session_history := normalize_session_history(raw_session_history, history_limit)
 	search_query := contextualize_query(dict_get_or(intent_payload, "rewritten_query", query), session_history)
 	retrieval_payload := hybrid_search_with_stage_timings(index, search_query, query_cfg)
+	if has_key(retrieval_payload, "error") == 1 { return {"ok":false, "error":retrieval_payload["error"], "citations":[], "answer":""} }
 	citations := dict_get_or(retrieval_payload, "results", [])
 	stage_timings := normalize_stage_timings(dict_get_or(retrieval_payload, "stage_timings_ms", {}))
 	policy := evaluate_safe_response_policy(query, citations, cfg, response_policy)
@@ -1030,6 +1040,7 @@ export query_rag_federated := func(targets, query, cfg, filters, raw_session_his
 		index_payload := dict_get_or(target, "index", {})
 
 		retrieval_payload := hybrid_search_with_stage_timings(index_payload, search_query, query_cfg)
+		if has_key(retrieval_payload, "error") == 1 { return {"ok":false, "error":retrieval_payload["error"], "citations":[], "answer":""} }
 		target_stage_timings := dict_get_or(retrieval_payload, "stage_timings_ms", {})
 		stage_timings = merge_stage_timings(stage_timings, target_stage_timings)
 
