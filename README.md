@@ -906,3 +906,9 @@ envelope. A space mismatch returns 409, a failed embedding operation
 returns 502 and an unconfigured embedding service returns 503. The server
 records the failure without caching an answer or adding a session turn.
 Check the error code and reconcile provider usage before retrying.
+
+Embedding cache implementation lives in `src/embedding_cache.kujo`.
+Keep that module with `src/embeddings.kujo` when packaging. Existing
+imports, cache paths and public calls are unchanged. Disabling the cache
+or enabling at-rest encryption bypasses cache loading and cache-key
+derivation. Explicit metrics and clear calls still access the cache.

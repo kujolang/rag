@@ -1,4 +1,4 @@
-from src.common import dict_get_or, tokenize, magnitude, read_json_file_or, successful_ai_payload
+from src.common import dict_get_or, tokenize, magnitude, successful_ai_payload
 
 func embedding_provider_registry() {
 	return {
@@ -10,138 +10,6 @@ func embedding_provider_registry() {
 
 func embedding_cache_enabled(cfg) {
 	return dict_get_or(cfg, "embedding_cache_enabled", true) && dict_get_or(cfg, "at_rest_encryption_enabled", false) == false
-}
-
-func embedding_cache_max_entries(cfg) {
-	limit := dict_get_or(cfg, "embedding_cache_max_entries", 10000)
-	if limit < 1 {
-		limit = 1
-	}
-	if limit > 200000 {
-		limit = 200000
-	}
-	return limit
-}
-
-func embedding_cache_state_path() {
-	return "./results/embedding_cache_state.json"
-}
-
-func default_embedding_cache_state() {
-	return {
-		"entries": {},
-		"order": [],
-		"stats": {
-			"hits": 0,
-			"misses": 0
-		}
-	}
-}
-
-func normalize_embedding_cache_state(raw_state) {
-	state := raw_state
-	if type(state) != "dict" {
-		state = default_embedding_cache_state()
-	}
-	entries := dict_get_or(state, "entries", {})
-	if type(entries) != "dict" {
-		entries = {}
-	}
-	order := dict_get_or(state, "order", [])
-	if type(order) != "array" {
-		order = []
-	}
-	stats := dict_get_or(state, "stats", {})
-	if type(stats) != "dict" {
-		stats = {}
-	}
-	stats["hits"] := dict_get_or(stats, "hits", 0)
-	stats["misses"] := dict_get_or(stats, "misses", 0)
-	state["entries"] := entries
-	state["order"] := order
-	state["stats"] := stats
-	return state
-}
-
-func load_embedding_cache_state() {
-	state := read_json_file_or(embedding_cache_state_path(), default_embedding_cache_state())
-	return normalize_embedding_cache_state(state)
-}
-
-func save_embedding_cache_state(state) {
-	path_value := embedding_cache_state_path()
-	dir := dirname(path_value)
-	written := false
-	try {
-		if path_exists(dir) == false {
-			create_dir(dir)
-		}
-		written = write_file_atomic(path_value, to_json(normalize_embedding_cache_state(state)), true)
-	} except _ {
-		// Cache persistence is optional. Retrieval still has the computed vectors.
-		return false
-	}
-	return written
-}
-
-func ai_cache_scope(cfg) {
-	payload := {
-		"endpoint": dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", "")),
-		"model": dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", "")),
-		"auth": dict_get_or(cfg, "openai_api_key", env_or("OPENAI_API_KEY", ""))
-	}
-	return "ai-v2::" + sha256(to_json(payload))
-}
-
-func embedding_cache_key(scope, dims, text) {
-	return scope + "::" + to_string(dims) + "::" + sha256(to_string(text))
-}
-
-func embedding_cache_lookup(state, key) {
-	entries := dict_get_or(state, "entries", {})
-	if type(entries) != "dict" {
-		return {
-			"ok": false,
-			"vector": []
-		}
-	}
-	if has_key(entries, key) == 0 {
-		return {
-			"ok": false,
-			"vector": []
-		}
-	}
-	return {
-		"ok": true,
-		"vector": dict_get_or(entries, key, [])
-	}
-}
-
-func embedding_cache_store(state, key, vector, cfg) {
-	entries := dict_get_or(state, "entries", {})
-	if type(entries) != "dict" {
-		entries = {}
-	}
-	order := dict_get_or(state, "order", [])
-	if type(order) != "array" {
-		order = []
-	}
-
-	if has_key(entries, key) == 0 {
-		order = push(order, key)
-	}
-	entries[key] := vector
-
-	max_entries := embedding_cache_max_entries(cfg)
-	while len(order) > max_entries {
-		evict_key := to_string(order[0])
-		entries = dict_without_key(entries, evict_key)
-		order = slice(order, 1, len(order))
-	}
-
-	state["entries"] := entries
-	state["order"] := order
-	return state
 }
 
 func resolve_provider_name(cfg) {
@@ -184,21 +52,13 @@ export get_embedding_provider_registry := func() {
 }
 
 export clear_embedding_cache := func() {
-	return save_embedding_cache_state(default_embedding_cache_state())
+	from src.embedding_cache import clear_cache
+	return clear_cache()
 }
 
 export embedding_cache_metrics := func() {
-	state := load_embedding_cache_state()
-	entries := dict_get_or(state, "entries", {})
-	if type(entries) != "dict" {
-		entries = {}
-	}
-	stats := dict_get_or(state, "stats", {})
-	return {
-		"hits": dict_get_or(stats, "hits", 0),
-		"misses": dict_get_or(stats, "misses", 0),
-		"size": len(keys(entries))
-	}
+	from src.embedding_cache import cache_metrics
+	return cache_metrics()
 }
 
 func embedding_error(code, message, details) {
@@ -437,136 +297,41 @@ func ai_embed_many_or_fallback(texts, cfg) {
 	}
 }
 
+func compute_embeddings(texts, cfg, provider, unknown_error) {
+	if type(unknown_error) != "null" {
+		return hash_fallback_with_error(texts, cfg, unknown_error)
+	}
+	if provider == "ai" {
+		return ai_embed_many_or_fallback(texts, cfg)
+	}
+	return hash_embed_many(texts, cfg)
+}
+
 export embed_texts := func(texts, cfg) {
-	provider_info := resolve_provider_name(cfg)
-	requested_provider := dict_get_or(provider_info, "requested", "hash")
-	resolved_provider := dict_get_or(provider_info, "resolved", "hash")
-	registry := embedding_provider_registry()
-	cache_scope := "hash"
-	if resolved_provider == "ai" {
-		cache_scope = ai_cache_scope(cfg)
-		if dict_get_or(cfg, "ai_embed_batch_size", 1) != 1 {
-			cache_scope = cache_scope + ":indexed-v1"
-		}
-	}
-	cache_enabled := embedding_cache_enabled(cfg)
-	cache_state := default_embedding_cache_state()
-	pending_texts := texts
-	slots := []
-	cache_hits := 0
-	if cache_enabled {
-		cache_state = load_embedding_cache_state()
-		stats := dict_get_or(cache_state, "stats", {})
-		dims := dict_get_or(cfg, "embedding_dims", 256)
-		pending_texts = []
-		for text_value in texts {
-			cache_key := embedding_cache_key(cache_scope, dims, text_value)
-			cached := embedding_cache_lookup(cache_state, cache_key)
-			vector := dict_get_or(cached, "vector", [])
-			if resolved_provider == "ai" && dict_get_or(cfg, "ai_embed_batch_size", 1) != 1 {
-				if type(vector) != "array" || len(vector) != dims {
-					vector = []
-				} else {
-					try { _ := vec_norm(vector) } except _ { vector = [] }
-				}
-			}
-			if dict_get_or(cached, "ok", false) && type(vector) == "array" && len(vector) > 0 {
-				slots = push(slots, vector)
-				cache_hits = cache_hits + 1
-			} else {
-				slots = push(slots, null)
-				pending_texts = push(pending_texts, text_value)
-			}
-		}
-
-		if len(pending_texts) == 0 {
-			stats["hits"] := dict_get_or(stats, "hits", 0) + len(texts)
-			cache_state["stats"] := stats
-			save_embedding_cache_state(cache_state)
-			cached_provider := resolved_provider
-			if resolved_provider == "ai" {
-				cached_provider = "ai_embedding"
-			}
-			cached_result := {
-				"provider": cached_provider,
-				"vectors": slots,
-				"meta": {
-					"dims": dims,
-					"cache": "hit"
-				}
-			}
-			if cached_provider == "ai_embedding" {
-				meta := cached_result["meta"]
-				meta["endpoint"] := dict_get_or(cfg, "ai_embed_endpoint", env_or("KUJO_RAG_AI_EMBED_ENDPOINT", ""))
-				meta["model"] := dict_get_or(cfg, "ai_embed_model", env_or("KUJO_RAG_AI_EMBED_MODEL", ""))
-				cached_result["meta"] := meta
-			}
-			if dict_get_or(provider_info, "known", false) == false {
-				cached_result["error"] := embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
-					"requested_provider": requested_provider,
-					"supported_providers": keys(registry),
-					"fallback_provider": "hash"
-				})
-			}
-			return cached_result
-		}
-	}
-
-	embeddings := null
-	if dict_get_or(provider_info, "known", false) == false {
-		embeddings = hash_fallback_with_error(pending_texts, cfg, embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
-			"requested_provider": requested_provider,
-			"supported_providers": keys(registry),
+	info := resolve_provider_name(cfg)
+	provider := info["resolved"]
+	unknown_error := null
+	if info["known"] == false {
+		unknown_error = embedding_error("unknown_embedding_provider", "Unknown embedding provider requested; using hash fallback", {
+			"requested_provider": info["requested"],
+			"supported_providers": keys(embedding_provider_registry()),
 			"fallback_provider": "hash"
-		}))
-	} else if resolved_provider == "ai" {
-		embeddings = ai_embed_many_or_fallback(pending_texts, cfg)
-	} else {
-		embeddings = hash_embed_many(pending_texts, cfg)
+		})
 	}
-
-	if cache_enabled {
-		stats := dict_get_or(cache_state, "stats", {})
-		dims := dict_get_or(cfg, "embedding_dims", 256)
-		vectors := dict_get_or(embeddings, "vectors", [])
-		stored_scope := "hash"
-		if dict_get_or(embeddings, "provider", resolved_provider) == "ai_embedding" {
-			stored_scope = cache_scope
+	if embedding_cache_enabled(cfg) {
+		from src.embedding_cache import lookup_embeddings, store_embeddings
+		plan := lookup_embeddings(texts, cfg, provider, unknown_error)
+		if has_key(plan, "hit") == 1 { return plan["hit"] }
+		result := compute_embeddings(plan["pending"], cfg, provider, unknown_error)
+		if plan["hits"] > 0 && provider == "ai" && result["provider"] != "ai_embedding" {
+			# On an AI miss failure, never mix cached AI vectors with hash vectors.
+			result["vectors"] := hash_embed_many(texts, cfg)["vectors"]
+			plan["pending"] := texts
+			plan["hits"] := 0
 		}
-		if cache_hits > 0 && stored_scope != cache_scope {
-			// A failed AI miss falls back for the whole request so a result
-			// never mixes unrelated vector spaces.
-			vectors = dict_get_or(hash_embed_many(texts, cfg), "vectors", [])
-			embeddings["vectors"] := vectors
-			pending_texts = texts
-			cache_hits = 0
-		} else if cache_hits > 0 {
-			next := 0
-			combined := []
-			for slot in slots {
-				if type(slot) == "null" {
-					combined = push(combined, vectors[next])
-					next = next + 1
-				} else {
-					combined = push(combined, slot)
-				}
-			}
-			embeddings["vectors"] := combined
-		}
-
-		i := 0
-		while i < len(pending_texts) && i < len(vectors) {
-			cache_key := embedding_cache_key(stored_scope, dims, pending_texts[i])
-			cache_state = embedding_cache_store(cache_state, cache_key, vectors[i], cfg)
-			i = i + 1
-		}
-		stats["hits"] := dict_get_or(stats, "hits", 0) + cache_hits
-		stats["misses"] := dict_get_or(stats, "misses", 0) + len(pending_texts)
-		cache_state["stats"] := stats
-		save_embedding_cache_state(cache_state)
+		return store_embeddings(plan, cfg, result)
 	}
-
-	return embeddings
+	return compute_embeddings(texts, cfg, provider, unknown_error)
 }
 
 export embed_chunks := func(chunks, cfg) {

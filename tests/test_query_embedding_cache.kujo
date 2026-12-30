@@ -195,4 +195,24 @@ encrypted_embed := embed_texts(["synthetic protected context"], encrypted_cfg)
 assert_true(to_bool(len(dict_get_or(encrypted_embed, "vectors", [])) == 1))
 assert_equal(sha256(read_file(cache_path)), before_encrypted_embed)
 
+
+// Cache scope, partial hits, eviction and fallback survive deferred loading.
+assert_true(clear_embedding_cache())
+let bounded := {...embed_cfg, "embedding_cache_max_entries":2}
+let cold := embed_texts(["first","second"],bounded)
+let mixed := embed_texts(["second","third"],bounded)
+assert_equal(to_json(mixed["vectors"][0]),to_json(cold["vectors"][1]))
+let after_mix := embedding_cache_metrics()
+assert_equal(after_mix["size"],2)
+assert_equal(after_mix["hits"],1)
+assert_equal(after_mix["misses"],3)
+let unknown := embed_texts(["third"],{...bounded,"embedding_provider":"fixture-unknown"})
+assert_equal(unknown["error"]["code"],"unknown_embedding_provider")
+assert_equal(unknown["meta"]["cache"],"hit")
+let before_disabled := sha256_file(cache_path)
+let uncached := embed_texts(["third"],{...bounded,"embedding_cache_enabled":false})
+assert_equal(to_json(uncached["vectors"]),to_json(unknown["vectors"]))
+assert_equal(sha256_file(cache_path),before_disabled)
+assert_true(clear_embedding_cache())
+
 print("test_query_embedding_cache: ok")
