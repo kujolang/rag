@@ -173,6 +173,12 @@ export indexed_embedding_space := func(cfg) {
 	]))
 }
 
+# Empty indexes have no prior vectors to mix with the requested space.
+export embedding_space_matches := func(index, space) {
+	stored := dict_get_or(dict_get_or(index, "meta", {}), "indexed_embedding_space", "")
+	return space == stored || len(dict_get_or(index, "vectors", [])) == 0
+}
+
 export get_embedding_provider_registry := func() {
 	return embedding_provider_registry()
 }

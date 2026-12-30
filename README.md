@@ -887,6 +887,9 @@ Use a separate index path for indexed batches. The index binds a digest of
 endpoint, model and dimension to its vectors. A mismatched space fails before
 embedding, and a failed provider batch cannot replace a persisted model
 index. Use the original index when switching back to single requests.
+Federated queries check all populated target indexes against the requested
+embedding space before starting any provider request, including best-effort
+queries. An incompatible target fails the entire query.
 
 For indexed requests, optionally pass an absolute Unix millisecond
 `ai_embed_deadline_ms` (requires clock access) and a zero-argument

@@ -4,6 +4,8 @@ All notable changes to Kujo RAG are documented here.
 
 ## [Unreleased]
 
+- Check every populated federation target before requesting query embeddings.
+
 - Emit tracing spans for query stages that complete within one clock tick on Kujo 1.11.0. Missing and negative timings remain excluded.
 
 - Make the canary negative control deterministic and align the Kujo manifest minimum with the supported 1.2.3 runtime.

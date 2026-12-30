@@ -1,7 +1,7 @@
 from src.common import dict_get_or, num_or, str_or, bool_or, successful_ai_payload
 from src.ingestion import ingest_documents
 from src.chunking import chunk_documents
-from src.embeddings import embed_chunks, indexed_embedding_space
+from src.embeddings import embed_chunks, indexed_embedding_space, embedding_space_matches
 from src.vector_store import build_index, index_summary
 from src.vector_backend import load_index_with_backend, persist_index_with_backend
 from src.retrieval import hybrid_search_with_stage_timings
@@ -567,8 +567,7 @@ func synthesize_answer(query, citations, cfg, response_policy) {
 export build_rag_index := func(root_path, cfg, recursive) {
 	existing_index := load_index_with_backend(cfg)
 	space := indexed_embedding_space(cfg)
-	stored_space := dict_get_or(dict_get_or(existing_index, "meta", {}), "indexed_embedding_space", "")
-	if space != stored_space && len(dict_get_or(existing_index, "vectors", [])) > 0 {
+	if !embedding_space_matches(existing_index, space) {
 		return {"ok":false, "error":{"code":"embedding_space_mismatch","message":"Use a separate index for a different embedding space."}}
 	}
 	existing_doc_index := existing_documents_index(existing_index)
@@ -1022,6 +1021,14 @@ export query_rag_federated := func(targets, query, cfg, filters, raw_session_his
 
 	fallback_policy := normalize_federation_fallback_policy(dict_get_or(federation_cfg, "fallback_policy", "best_effort"))
 	merge_strategy := normalize_federation_merge_strategy(dict_get_or(federation_cfg, "merge_strategy", "weighted_score"))
+
+	# Validate the entire federation before a provider call or cache write.
+	space := indexed_embedding_space(query_cfg)
+	for planned in targets {
+		if !embedding_space_matches(dict_get_or(planned, "index", {}), space) {
+			return {"ok":false, "error":{"code":"embedding_space_mismatch","message":"Embedding configuration does not match this index."}, "citations":[], "answer":""}
+		}
+	}
 
 	all_candidates := []
 	primary_candidates := []

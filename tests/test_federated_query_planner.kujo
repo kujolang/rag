@@ -1,4 +1,5 @@
 from src.rag_engine import query_rag_federated
+from src.embeddings import indexed_embedding_space
 from src.common import dict_get_or
 
 func expect(condition, message) {
@@ -116,7 +117,26 @@ func test_deterministic_tiebreak() {
 	expect(dict_get_or(citations[0], "federation_namespace", "") == "alpha", "ties should sort deterministically by namespace")
 }
 
+func test_later_mismatch_precedes_first_embedding() {
+	cfg := {...planner_cfg(), "embedding_provider":"ai", "ai_embed_batch_size":2,
+		"ai_embed_model":"local", "ai_embed_endpoint":"http://127.0.0.1:1/embed",
+		"embedding_dims":4, "embedding_cache_enabled":false,
+		"ai_embed_cancelled":func() { return true }}
+	plain := make_index("old","words",{},0)
+	current := {...plain, "meta":{"indexed_embedding_space":indexed_embedding_space(cfg)}}
+	first := {"namespace":"one", "index":current}
+	second := {"namespace":"two", "index":plain}
+	for pair in [[first,second],[second,first]] {
+		result := query_rag_federated(pair,"words",cfg,null,null,{})
+		assert_equal(result["error"]["code"],"embedding_space_mismatch")
+		assert_equal(result["citations"],[])
+	}
+	cancelled := query_rag_federated([first],"words",cfg,null,null,{})
+	assert_equal(cancelled["error"]["code"],"ai_embedding_failed")
+}
+
 func run_all() {
+	test_later_mismatch_precedes_first_embedding()
 	test_weighted_merge_ordering()
 	test_primary_then_all_fallback()
 	test_deterministic_tiebreak()

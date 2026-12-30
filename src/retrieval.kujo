@@ -1,6 +1,6 @@
 from src.retrieval_preferences import normalize_retrieval_preferences, select_chunk_examples
 from src.common import dict_get_or, tokenize, term_frequency, cosine_similarity, rank_desc, num_or
-from src.embeddings import embed_texts, indexed_embedding_space
+from src.embeddings import embed_texts, indexed_embedding_space, embedding_space_matches
 
 func build_chunk_lookup(index) {
 	lookup := {}
@@ -698,8 +698,7 @@ func hybrid_search_pipeline(index, query, cfg) {
 
 	embed_started := current_timestamp()
 	space := indexed_embedding_space(cfg)
-	stored_space := dict_get_or(dict_get_or(index, "meta", {}), "indexed_embedding_space", "")
-	if space != stored_space && len(dict_get_or(index, "vectors", [])) > 0 {
+	if !embedding_space_matches(index, space) {
 		return {"results":[], "stage_timings_ms":stage_timings, "error":{"code":"embedding_space_mismatch","message":"Embedding configuration does not match this index."}}
 	}
 	embed_result := embed_texts([query], cfg)
