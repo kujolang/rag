@@ -313,12 +313,25 @@ func indexed_embedding_batch(texts, options, dims) {
 	return ordered
 }
 
+func batch_cancelled(cfg) {
+	if has_key(cfg, "ai_embed_cancelled") == 0 { return false }
+	check_stop := cfg["ai_embed_cancelled"]
+	if type(check_stop) != "function" { return true }
+	stop_requested := check_stop()
+	if type(stop_requested) != "bool" { return true }
+	return stop_requested
+}
+
 func embed_indexed_batches(texts, options, cfg, size) {
 	limit := dict_get_or(cfg, "ai_embed_batch_tokens", 8192)
 	dims := dict_get_or(cfg, "embedding_dims", 256)
 	if type(size) != "int" || size < 2 || size > 128 { return [] }
 	if type(limit) != "int" || limit < 1 || limit > 131072 { return [] }
 	if type(dims) != "int" || dims < 1 { return [] }
+	deadline := dict_get_or(cfg, "ai_embed_deadline_ms", null)
+	if has_key(cfg, "ai_embed_deadline_ms") {
+		if type(deadline) != "int" || deadline <= current_timestamp() { return [] }
+	}
 	# Reject invalid pending input before sending even the first batch.
 	counts := map(texts, func(item) { return ai_count_tokens(item) })
 	for estimate in counts {
@@ -336,7 +349,16 @@ func embed_indexed_batches(texts, options, cfg, size) {
 			remaining = remaining - count
 			offset = offset + 1
 		}
+		if batch_cancelled(cfg) { return [] }
+		if type(deadline) == "int" {
+			left_ms := deadline - current_timestamp()
+			if left_ms <= 0 { return [] }
+			# Never extend the runtime's default 30 second bound.
+			if left_ms < 30000 { options["timeout"] := to_float(left_ms) / 1000.0 }
+		}
 		rows := indexed_embedding_batch(batch, options, dims)
+		if batch_cancelled(cfg) { return [] }
+		if type(deadline) == "int" && current_timestamp() >= deadline { return [] }
 		if len(rows) != len(batch) { return [] }
 		for vector in rows { vectors = push(vectors, vector) }
 	}

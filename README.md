@@ -887,3 +887,13 @@ Use a separate index path for indexed batches. The index binds a digest of
 endpoint, model and dimension to its vectors. A mismatched space fails before
 embedding, and a failed provider batch cannot replace a persisted model
 index. Use the original index when switching back to single requests.
+
+For indexed requests, optionally pass an absolute Unix millisecond
+`ai_embed_deadline_ms` (requires clock access) and a zero-argument
+`ai_embed_cancelled` function returning a boolean. The client checks the
+predicate before and after each native request. Only false permits work to
+continue. A deadline also caps each HTTP timeout at the smaller of remaining
+time and 30 seconds. An in-flight synchronous call cannot be interrupted by
+the predicate. Expiry, cancellation and predicate errors discard the whole
+provider result and use the same explicit error and fallback as a failed
+batch. These controls apply to pending provider work, not cache hits.
