@@ -900,3 +900,9 @@ time and 30 seconds. An in-flight synchronous call cannot be interrupted by
 the predicate. Expiry, cancellation and predicate errors discard the whole
 provider result and use the same explicit error and fallback as a failed
 batch. These controls apply to pending provider work, not cache hits.
+
+When indexed retrieval fails, POST /query returns the usual API error
+envelope. A space mismatch returns 409, a failed embedding operation
+returns 502 and an unconfigured embedding service returns 503. The server
+records the failure without caching an answer or adding a session turn.
+Check the error code and reconcile provider usage before retrying.

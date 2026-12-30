@@ -4,6 +4,8 @@ All notable changes to Kujo RAG are documented here.
 
 ## [Unreleased]
 
+- Report indexed retrieval failures in POST /query before caching or recording a session turn.
+
 - Check every populated federation target before requesting query embeddings.
 
 - Emit tracing spans for query stages that complete within one clock tick on Kujo 1.11.0. Missing and negative timings remain excluded.

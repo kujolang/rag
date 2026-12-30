@@ -2,7 +2,7 @@ from src.retrieval_preferences import normalize_retrieval_preferences
 from src.common import dict_get_or, dict_without_key, num_or, read_json_file_or, write_json_file
 from src.audit_log import append_audit_event, verify_audit_chain
 from src.config import cfg_with_namespace, validate_config
-from src.embeddings import clear_embedding_cache, embedding_cache_metrics
+from src.embeddings import clear_embedding_cache, embedding_cache_metrics, indexed_embedding_space, embedding_space_matches
 from src.rag_engine import build_rag_index, load_or_initialize_index, query_rag, query_rag_federated
 from src.vector_backend import save_index_with_backend
 from src.vector_store import protect_json_at_rest, unprotect_json_at_rest
@@ -1101,7 +1101,9 @@ func query_cache_lookup(state, namespace, query, filters, session_history, cfg) 
 	}
 
 	entry_generation := dict_get_or(entry, "generation", -1)
-	if entry_generation != generation {
+	// Older servers may have persisted unsuccessful retrievals as successes.
+	cached := dict_get_or(entry, "result", null)
+	if entry_generation != generation || type(cached) != "dict" || dict_get_or(cached, "ok", true) == false {
 		state = query_cache_remove_entry(state, cache_key)
 		return {
 			"state": state,
@@ -4754,6 +4756,10 @@ export start_api_server := func(cfg) {
 		runtime_query_cfg["retrieval_preferences"] := normalize_retrieval_preferences(dict_get_or(data, "retrieval_preferences", {}))
 		cache_allowed := federated_mode == false && response_policy_explicit == false && retrieval_explanation_explicit == false
 
+		if cache_allowed && len(federated_targets) > 0 {
+			selected_index := dict_get_or(federated_targets[0], "index", {})
+			cache_allowed = embedding_space_matches(selected_index, indexed_embedding_space(runtime_query_cfg))
+		}
 		if cache_allowed {
 			cache_result := query_cache_lookup(state, namespace, query, filters, session_history, runtime_query_cfg)
 			state = dict_get_or(cache_result, "state", state)
@@ -4797,6 +4803,34 @@ export start_api_server := func(cfg) {
 				active_index = dict_get_or(federated_targets[0], "index", {})
 			}
 			result = query_rag(active_index, query, runtime_query_cfg, filters, session_history)
+		}
+		// A failed retrieval is neither an answer nor a conversation turn.
+		if dict_get_or(result, "ok", true) == false {
+			reason := dict_get_or(dict_get_or(result, "error", {}), "code", "")
+			code := "retrieval_failed"
+			status := 500
+			message := "Query retrieval failed"
+			if reason == "embedding_space_mismatch" {
+				status = 409
+				code = reason
+				message = "Embedding configuration does not match the selected index"
+			} else if reason == "ai_embedding_failed" {
+				status = 502
+				code = reason
+				message = "Query embedding failed"
+			} else if reason == "ai_provider_not_configured" {
+				status = 503
+				code = reason
+				message = "Embedding service unavailable"
+			}
+			state = increment_metric_counter(state, "query_errors")
+			state = increment_tenant_metric(state, "tenant_query_errors", namespace)
+			state = increment_latency_metric(state, "query_latency_ms", current_timestamp() - started_at)
+			trace_emit(cfg, req, "query.retrieval", "retrieval", "error", retrieval_started, {"namespace":namespace, "code":code})
+			trace_emit(cfg, req, "query.request", "handler", "error", started_at, {"namespace":namespace, "code":code})
+			audit_emit(cfg, "query_operation", "failure", {"namespace":namespace, "code":code, "status":status})
+			log_access(access_log, req, status, {"code":code})
+			return json_err(req, cfg, status, code, message, {})
 		}
 		stage_timings := dict_get_or(result, "stage_timings_ms", {})
 		state = record_query_stage_metrics(state, stage_timings)
