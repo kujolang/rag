@@ -157,7 +157,7 @@ func hash_embed_many(texts, cfg) {
 }
 
 # Only callers that have verified indexed list support should opt in.
-func indexed_embedding_batch(texts, options, dims) {
+func indexed_vectors(texts, options, dims) {
 	result := ai_payload(ai_embedding(texts, options))
 	body := value_or(result, "json", {})
 	if type(body) != "dict" || value_or(body, "model", "") != options["model"] { return [] }
@@ -174,7 +174,18 @@ func indexed_embedding_batch(texts, options, dims) {
 		if type(vector) != "array" || len(vector) != dims { return [] }
 		# The runtime checks numeric elements and nonfinite reductions.
 		_ := vec_norm(vector)
-		ordered[index] = normalize(vector)
+		ordered[index] = vector
+	}
+	return ordered
+}
+
+# Release the provider envelope before allocating normalized vectors.
+func indexed_embedding_batch(texts, options, dims) {
+	ordered := indexed_vectors(texts, options, dims)
+	i := 0
+	while i < len(ordered) {
+		ordered[i] = normalize(ordered[i])
+		i = i + 1
 	}
 	return ordered
 }
